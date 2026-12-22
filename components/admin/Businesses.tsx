@@ -14,6 +14,7 @@ export default function Businesses() {
   const [rows, setRows] = useState<Row[]>([]);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<string | null>(null); // "new" veya işletme id
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [lists, setLists] = useState<Partial<Record<keyof Form, string[]>>>({ sector: SECTORS });
   const [message, setMessage] = useState("");
@@ -57,6 +58,23 @@ export default function Businesses() {
     await load();
   }
 
+  async function remove(row: Row) {
+    const ok = window.confirm(
+      `"${row.name}" işletmesini kalıcı olarak silmek istediğine emin misin? Bu işlem geri alınamaz.`
+    );
+    if (!ok) return;
+
+    setDeletingId(row.id);
+    setMessage("");
+    const { error } = await createClient().from("businesses").delete().eq("id", row.id);
+    setDeletingId(null);
+
+    if (error) return setMessage(error.message);
+    if (editing === row.id) setEditing(null);
+    setRows((prev) => prev.filter((item) => item.id !== row.id));
+    setMessage("İşletme kalıcı olarak silindi.");
+  }
+
   const shown = rows.filter((r) => r.name.toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr"))).slice(0, 50);
 
   return (
@@ -86,8 +104,16 @@ export default function Businesses() {
             <p className="text-ink/70">{r.sector}, {r.mahalle}, {r.ilce}/{r.il}</p>
           </div>
           <div className="flex gap-2">
-            <button className="btn-alt" onClick={() => open(r)}>Düzenle</button>
-            <button className="btn-alt" onClick={() => toggle(r)}>{r.is_active ? "Pasife al" : "Aktifleştir"}</button>
+            <button type="button" className="btn-alt" onClick={() => open(r)}>Düzenle</button>
+            <button type="button" className="btn-alt" onClick={() => toggle(r)}>{r.is_active ? "Pasife al" : "Aktifleştir"}</button>
+            <button
+              type="button"
+              disabled={deletingId === r.id}
+              onClick={() => void remove(r)}
+              className="rounded border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-sm font-medium text-red-400 transition hover:bg-red-500 hover:text-white disabled:opacity-50"
+            >
+              {deletingId === r.id ? "Siliniyor..." : "Sil"}
+            </button>
           </div>
         </article>
       ))}
