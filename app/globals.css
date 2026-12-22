@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root { --page: #f0faff; --surface: #ffffff; --ink: #183153; color-scheme: light; }
+:root.dark { --page: #0c1626; --surface: #15243b; --ink: #e8f1fb; color-scheme: dark; }
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+}
+
+@theme {
+  --color-brand: #00b8d9;
+  --color-mint: #38d9a9;
+  --color-sun: #ffd43b;
+  --color-ice: #f0faff;
+  --color-navy: #183153;
+}
+
+body { background: var(--page); color: var(--ink); }
+.field { @apply w-full min-w-0 rounded-lg border border-ink/20 bg-surface px-3 py-2 text-base disabled:opacity-50; }
+.card { @apply rounded-xl border border-ink/10 bg-surface p-3; }
+.btn-alt { @apply rounded-lg border border-ink/25 px-3 py-2 text-sm font-semibold disabled:opacity-40; }
+.btn { @apply rounded-lg bg-brand px-4 py-2.5 font-semibold text-navy disabled:opacity-50; }
+
+.pin {
+  position: absolute; transform: translate(-50%, -100%);
+  padding: 5px 11px; border-radius: 999px; white-space: nowrap;
+  font: 700 14px system-ui, sans-serif; color: #183153;
+  border: 2px solid #fff; box-shadow: 0 2px 8px rgb(24 49 83 / 0.35);
+}
+.pin::after {
+  content: ""; position: absolute; left: 50%; bottom: -7px; margin-left: -5px;
+  border: 5px solid transparent; border-bottom: 0; border-top-color: inherit;
+}
+.pin-good { background: #38d9a9; }
+.pin-mid { background: #ffd43b; }
+.pin-bad { background: #ff6b6b; }
+.pin-new { background: #cbd5e1; }
+.pin-good::after { border-top-color: #38d9a9; }
+.pin-mid::after { border-top-color: #ffd43b; }
+.pin-bad::after { border-top-color: #ff6b6b; }
+.pin-new::after { border-top-color: #cbd5e1; }
+
+/* Koyu modda harita: yalnızca karolar ters çevrilir, balon renkleri değişmez */
+.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
+.dark .leaflet-container { background: #0c1626; }
+.dark .leaflet-bar a, .dark .leaflet-control-attribution { background: #15243b; color: #e8f1fb; border-color: #2b3d59; }
+.dark .leaflet-control-attribution a { color: #00b8d9; }
