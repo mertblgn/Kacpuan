@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kacpuan.com.tr/sitemap.xml
