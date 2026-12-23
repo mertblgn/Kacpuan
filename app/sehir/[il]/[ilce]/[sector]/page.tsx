@@ -1,136 +1,97 @@
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
-import { fromSlug, toSlug } from "@/lib/seo-slug";
+import { getDistricts, getProvinces } from "@/lib/locations";
+import { SECTORS } from "@/lib/sectors";
 
-type Params = { il: string; ilce: string; sector: string };
+type Props = { params: Promise<{ il: string; ilce: string; sector: string }> };
 
-function getSupabaseClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return null;
-  return createClient(url, key);
-}
+const slug = (s: string) =>
+  s.toLocaleLowerCase("tr")
+    .replace(/[çğıöşü]/g, (c) => "cgiosu"["çğıöşü".indexOf(c)])
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<Params>;
-}): Promise<Metadata> {
+// Adresteki yazımı gerçek adlara çevirir
+const resolve = cache(async (il: string, ilce: string, sector: string) => {
+  const ilAdi = (await getProvinces()).find((x) => slug(x) === il);
+  if (!ilAdi) return null;
+  const ilceAdi = (await getDistricts(ilAdi)).find((x) => slug(x) === ilce);
+  const sektorAdi = SECTORS.find((x) => slug(x) === sector);
+  return ilceAdi && sektorAdi ? { ilAdi, ilceAdi, sektorAdi } : null;
+});
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { il, ilce, sector } = await params;
-  const ilAdi = fromSlug(il);
-  const ilceAdi = fromSlug(ilce);
-  const sektorAdi = fromSlug(sector);
-
+  const names = await resolve(il, ilce, sector);
+  if (!names) return { title: "Sayfa bulunamadı | Kaç Puan" };
   return {
-    title: `${ilceAdi} ${sektorAdi} Puanları | Kaç Puan`,
-    description: `${ilAdi} ${ilceAdi} bölgesindeki ${sektorAdi} işletmelerini puan ve konumlarına göre incele.`,
-    alternates: {
-      canonical: `https://kacpuan.com.tr/sehir/${toSlug(il)}/${toSlug(ilce)}/${toSlug(sector)}`,
-    },
+    title: `${names.ilceAdi} ${names.sektorAdi} Puanları | Kaç Puan`,
+    description: `${names.ilAdi} ${names.ilceAdi} bölgesindeki ${names.sektorAdi} işletmelerini puan ve konumlarına göre incele.`,
+    alternates: { canonical: `https://kacpuan.com.tr/sehir/${il}/${ilce}/${sector}` },
   };
 }
 
-async function SehirIlceSektorContent({
-  params,
-}: {
-  params: Promise<Params>;
-}) {
+async function Content({ params }: Props) {
   const { il, ilce, sector } = await params;
-  const ilAdi = fromSlug(il);
-  const ilceAdi = fromSlug(ilce);
-  const sektorAdi = fromSlug(sector);
+  const names = await resolve(il, ilce, sector);
+  if (!names) notFound();
+  const { ilAdi, ilceAdi, sektorAdi } = names;
 
-  const supabase = getSupabaseClient();
-  if (!supabase) {
-    return (
-      <main className="mx-auto max-w-5xl p-6 text-white">
-        <h1 className="text-2xl font-bold">
-          {ilceAdi} {sektorAdi} İşletmeleri
-        </h1>
-        <p className="mt-2 text-sm opacity-80">Veritabanı bağlantısı yapılandırılmamış.</p>
-      </main>
-    );
-  }
-
-  const { data, count } = await supabase
-    .from("businesses")
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)!,
+  );
+  const { data, count, error } = await supabase
+    .from("business_map")
     .select("id,name,mahalle,address,avg_rating", { count: "exact" })
-    .eq("is_active", true)
-    .ilike("il", ilAdi)
-    .ilike("ilce", ilceAdi)
-    .ilike("sector", sektorAdi)
+    .eq("il", ilAdi)
+    .eq("ilce", ilceAdi)
+    .eq("sector", sektorAdi)
     .order("avg_rating", { ascending: false, nullsFirst: false })
+    .order("name")
     .limit(50);
 
-  if (!data) notFound();
-
-  const toplam = count ?? data.length;
-  const azKayit = toplam < 5;
+  if (error) {
+    console.error("sehir sayfasi:", error.message);
+    return <main className="mx-auto max-w-5xl p-6">Liste şu an alınamadı. Biraz sonra tekrar deneyin.</main>;
+  }
+  const total = count ?? data.length;
 
   return (
-    <main className="mx-auto max-w-5xl p-6 text-white">
-      {azKayit && <meta name="robots" content="noindex,follow" />}
-
+    <main className="mx-auto max-w-5xl p-6">
+      {total < 5 && <meta name="robots" content="noindex,follow" />}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">
-            {ilceAdi} {sektorAdi} İşletmeleri ({toplam})
-          </h1>
+          <h1 className="text-2xl font-bold">{ilceAdi} {sektorAdi} İşletmeleri ({total})</h1>
           <p className="text-sm opacity-80">
-            {ilAdi} / {ilceAdi} bölgesindeki aktif {sektorAdi} listesi.
+            {ilAdi} / {ilceAdi}{total > 50 && " (ilk 50 işletme gösteriliyor)"}
           </p>
         </div>
-
-        <Link
-          href="/"
-          className="rounded bg-cyan-600 px-4 py-2 text-sm font-medium text-white"
-        >
-          Haritada Aç
-        </Link>
+        <Link href="/" className="btn">Haritada Aç</Link>
       </div>
-
-      {data.length === 0 ? (
-        <p className="rounded border border-white/15 p-4 text-sm">
-          Bu kategoride henüz kayıt bulunamadı.
-        </p>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {data.map((b) => (
-            <div key={b.id} className="rounded border border-white/15 p-4">
-              <div className="font-semibold">{b.name}</div>
-              <div className="text-xs opacity-75">
-                {[b.mahalle, b.address].filter(Boolean).join(" • ")}
-              </div>
-              <div className="mt-2 text-sm">
-                Puan: {typeof b.avg_rating === "number" ? b.avg_rating.toFixed(1) : "Yeni"}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {!data.length && <p className="card text-sm">Bu kategoride henüz kayıt yok.</p>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {data.map((b) => (
+          <div key={b.id} className="card">
+            <p className="font-semibold">{b.name}</p>
+            <p className="text-xs opacity-75">{[b.mahalle, b.address].filter(Boolean).join(" • ")}</p>
+            <p className="mt-2 text-sm">
+              {b.avg_rating === null ? "Yeni" : `★ ${Number(b.avg_rating).toFixed(1)}/5`}
+            </p>
+          </div>
+        ))}
+      </div>
     </main>
   );
 }
 
-export default function SehirIlceSektorPage({
-  params,
-}: {
-  params: Promise<Params>;
-}) {
+export default function Page({ params }: Props) {
   return (
-    <Suspense
-      fallback={
-        <main className="mx-auto max-w-5xl p-6 text-white">
-          <div className="text-sm opacity-80">İşletmeler yükleniyor...</div>
-        </main>
-      }
-    >
-      <SehirIlceSektorContent params={params} />
+    <Suspense fallback={<main className="mx-auto max-w-5xl p-6">İşletmeler yükleniyor…</main>}>
+      <Content params={params} />
     </Suspense>
   );
 }
