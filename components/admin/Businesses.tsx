@@ -11,34 +11,42 @@ type Form = Record<(typeof FIELDS)[number][0], string>;
 type Row = Omit<Form, "lat" | "lng"> & { id: string; lat: number; lng: number; is_active: boolean };
 const EMPTY: Form = { name: "", sector: "", il: "", ilce: "", mahalle: "", address: "", lat: "", lng: "" };
 const NO_FILTER = { q: "", il: "", ilce: "", sector: "", status: "" };
-const PAGE_SIZES = [25, 50, 100, 200];
-
-const unique = (values: string[]) =>
-  [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr"));
 
 export default function Businesses() {
   const [rows, setRows] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
   const [filter, setFilter] = useState(NO_FILTER);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [editing, setEditing] = useState<string | null>(null); // "new" veya işletme id
+  const [provinces, setProvinces] = useState<string[]>([]);
+  const [districts, setDistricts] = useState<string[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<Form>(EMPTY);
   const [lists, setLists] = useState<Partial<Record<keyof Form, string[]>>>({ sector: SECTORS });
   const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
-    const all: Row[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await createClient().from("businesses").select("*")
-        .order("created_at", { ascending: false }).order("id").range(from, from + 999);
-      if (error) return setMessage(error.message);
-      all.push(...(data as Row[]));
-      if (data.length < 1000) break;
-    }
-    setRows(all);
-  }, []);
-  useEffect(() => { void load(); }, [load]);
+    let query = createClient().from("businesses").select("*", { count: "exact" });
+    if (filter.q) query = query.ilike("name", `%${filter.q.replace(/[\\%_]/g, "\\$&")}%`);
+    if (filter.il) query = query.eq("il", filter.il);
+    if (filter.ilce) query = query.eq("ilce", filter.ilce);
+    if (filter.sector) query = query.eq("sector", filter.sector);
+    if (filter.status) query = query.eq("is_active", filter.status === "true");
+    const from = (page - 1) * pageSize;
+    const { data, count, error } = await query
+      .order("created_at", { ascending: false }).order("id").range(from, from + pageSize - 1);
+    if (error) return setMessage(error.message);
+    setRows(data as Row[]);
+    setTotal(count ?? 0);
+  }, [filter, page, pageSize]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => void load(), 300);
+    return () => clearTimeout(timer);
+  }, [load]);
+
+  useEffect(() => { getProvinces().then(setProvinces); }, []);
+  useEffect(() => { getDistricts(filter.il).then(setDistricts); }, [filter.il]);
   useEffect(() => {
     Promise.all([getProvinces(), getDistricts(form.il), getNeighbourhoods(form.il, form.ilce)])
       .then(([il, ilce, mahalle]) => setLists({ sector: SECTORS, il, ilce, mahalle }));
@@ -72,40 +80,23 @@ export default function Businesses() {
   }
 
   async function remove(row: Row) {
-    if (!window.confirm(`"${row.name}" işletmesini kalıcı olarak silmek istediğine emin misin? Bu işlem geri alınamaz.`)) return;
+    if (!window.confirm(`"${row.name}" kalıcı olarak silinsin mi?`)) return;
     const { error } = await createClient().from("businesses").delete().eq("id", row.id);
     if (error) return setMessage(error.message);
-    if (editing === row.id) setEditing(null);
-    setRows((prev) => prev.filter((item) => item.id !== row.id));
-    setMessage("İşletme kalıcı olarak silindi.");
+    setMessage("İşletme silindi.");
+    await load();
   }
 
   function change(patch: Partial<typeof NO_FILTER>) {
-    setFilter((prev) => ({ ...prev, ...patch }));
+    setFilter((f) => ({ ...f, ...patch }));
     setPage(1);
   }
 
-  function go(n: number) {
-    setPage(n);
-    window.scrollTo({ top: 0 });
-  }
-
-  const q = filter.q.toLocaleLowerCase("tr");
-  const filtered = rows.filter((r) =>
-    r.name.toLocaleLowerCase("tr").includes(q) &&
-    (!filter.il || r.il === filter.il) &&
-    (!filter.ilce || r.ilce === filter.ilce) &&
-    (!filter.sector || r.sector === filter.sector) &&
-    (!filter.status || String(r.is_active) === filter.status));
-
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const current = Math.min(page, pages);
-  const shown = filtered.slice((current - 1) * pageSize, current * pageSize);
-
+  const pages = Math.max(1, Math.ceil(total / pageSize));
   const selects = [
-    { key: "il", label: "Tüm iller", options: unique(rows.map((r) => r.il)) },
-    { key: "ilce", label: "Tüm ilçeler", options: unique(rows.filter((r) => !filter.il || r.il === filter.il).map((r) => r.ilce)) },
-    { key: "sector", label: "Tüm sektörler", options: unique(rows.map((r) => r.sector)) },
+    { key: "il", label: "Tüm iller", options: provinces },
+    { key: "ilce", label: "Tüm ilçeler", options: districts },
+    { key: "sector", label: "Tüm sektörler", options: SECTORS },
   ] as const;
 
   return (
@@ -117,7 +108,6 @@ export default function Businesses() {
             <label key={key} className="text-sm">
               {label}
               <input className="field mt-1" required={key !== "mahalle" && key !== "address"} list={`list-${key}`}
-                inputMode={key === "lat" || key === "lng" ? "decimal" : "text"}
                 value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
               <datalist id={`list-${key}`}>{lists[key]?.map((v) => <option key={v} value={v} />)}</datalist>
             </label>
@@ -138,7 +128,7 @@ export default function Businesses() {
           <select key={key} className="field" aria-label={label} value={filter[key]}
             onChange={(e) => change(key === "il" ? { il: e.target.value, ilce: "" } : { [key]: e.target.value })}>
             <option value="">{label}</option>
-            {options.map((v) => <option key={v} value={v}>{v}</option>)}
+            {options.map((v) => <option key={v}>{v}</option>)}
           </select>
         ))}
         <select className="field" aria-label="Durum" value={filter.status} onChange={(e) => change({ status: e.target.value })}>
@@ -147,11 +137,8 @@ export default function Businesses() {
           <option value="false">Pasif</option>
         </select>
       </div>
-      <p className="text-sm">
-        {filtered.length} işletme{" "}
-        <button type="button" className="underline" onClick={() => change(NO_FILTER)}>Filtreleri temizle</button>
-      </p>
-      {shown.map((r) => (
+      <p className="text-sm">{total} işletme</p>
+      {rows.map((r) => (
         <article key={r.id} className="card flex flex-wrap items-center justify-between gap-2 text-sm">
           <div>
             <p className="font-semibold">{r.name} {!r.is_active && "(pasif)"}</p>
@@ -160,26 +147,20 @@ export default function Businesses() {
           <div className="flex gap-2">
             <button type="button" className="btn-alt" onClick={() => open(r)}>Düzenle</button>
             <button type="button" className="btn-alt" onClick={() => toggle(r)}>{r.is_active ? "Pasife al" : "Aktifleştir"}</button>
-            <button type="button" onClick={() => void remove(r)}
-              className="rounded border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-sm font-medium text-red-400 hover:bg-red-500 hover:text-white">
-              Sil
-            </button>
+            <button type="button" className="btn-alt text-red-400" onClick={() => void remove(r)}>Sil</button>
           </div>
         </article>
       ))}
       <nav aria-label="Sayfalama" className="flex flex-wrap items-center justify-center gap-2 text-sm">
-        <label className="flex items-center gap-2">
-          Sayfa başına
-          <select className="field" value={pageSize}
-            onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}>
-            {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-        </label>
-        <button type="button" className="btn-alt" disabled={current === 1} onClick={() => go(1)}>İlk</button>
-        <button type="button" className="btn-alt" disabled={current === 1} onClick={() => go(current - 1)}>Önceki</button>
-        <span>Sayfa {current} / {pages}</span>
-        <button type="button" className="btn-alt" disabled={current === pages} onClick={() => go(current + 1)}>Sonraki</button>
-        <button type="button" className="btn-alt" disabled={current === pages} onClick={() => go(pages)}>Son</button>
+        <select className="field" aria-label="Sayfa başına" value={pageSize}
+          onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}>
+          {[25, 50, 100, 200].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <button type="button" className="btn-alt" disabled={page === 1} onClick={() => setPage(1)}>İlk</button>
+        <button type="button" className="btn-alt" disabled={page === 1} onClick={() => setPage(page - 1)}>Önceki</button>
+        <span>Sayfa {page} / {pages}</span>
+        <button type="button" className="btn-alt" disabled={page >= pages} onClick={() => setPage(page + 1)}>Sonraki</button>
+        <button type="button" className="btn-alt" disabled={page >= pages} onClick={() => setPage(pages)}>Son</button>
       </nav>
     </section>
   );

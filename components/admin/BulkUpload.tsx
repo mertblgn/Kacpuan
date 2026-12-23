@@ -102,8 +102,9 @@ export default function BulkUpload({ onDone }: { onDone: () => void }) {
       const db = createClient();
       const key = (a: string, b: string) => `${plain(a)}|${plain(b)}`;
       const seen = new Set<string>();
+      const ils = [...new Set(body.map((r) => String(r[heads.indexOf("il")] ?? "").trim()).filter(Boolean))];
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await db.from("businesses").select("name, ilce").order("id").range(from, from + 999);
+        const { data, error } = await db.from("businesses").select("name, ilce").in("il", ils).order("id").range(from, from + 999);
         if (error) throw error;
         data.forEach((r) => seen.add(key(r.name, r.ilce)));
         if (data.length < 1000) break;

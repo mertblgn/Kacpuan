@@ -45,7 +45,6 @@ body { background: var(--page); color: var(--ink); }
 .pin-new::after { border-top-color: #cbd5e1; }
 
 /* Koyu modda harita: yalnızca karolar ters çevrilir, balon renkleri değişmez */
-.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
 .dark .leaflet-container { background: #0c1626; }
 .dark .leaflet-bar a, .dark .leaflet-control-attribution { background: #15243b; color: #e8f1fb; border-color: #2b3d59; }
 .dark .leaflet-control-attribution a { color: #00b8d9; }
