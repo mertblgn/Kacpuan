@@ -316,7 +316,7 @@ export default function Explorer() {
         </ul>
       </section>
 
-      <Announcements />
+      <Announcements sector={filter.sector} userId={userId} />
       <Footer />
 
       {selected && (
