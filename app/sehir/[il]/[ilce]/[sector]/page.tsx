@@ -4,14 +4,14 @@ import { notFound } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { fromSlug, toSlug } from "@/lib/seo-slug";
 
-export const revalidate = 86400;
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
-
 type Params = { il: string; ilce: string; sector: string };
+
+function getSupabaseClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key);
+}
 
 export async function generateMetadata({
   params,
@@ -25,7 +25,7 @@ export async function generateMetadata({
 
   return {
     title: `${ilceAdi} ${sektorAdi} Puanları | Kaç Puan`,
-    description: `${ilAdi} ${ilceAdi} bölgesindeki ${sektorAdi} işletmelerini puan ve konumlarına göre incele.`,
+    description: `${ilAdi} ${ilceAdi} bölgesindeki ${sector} işletmelerini puan ve konumlarına göre incele.`,
     alternates: {
       canonical: `https://kacpuan.com.tr/sehir/${toSlug(il)}/${toSlug(ilce)}/${toSlug(sector)}`,
     },
@@ -41,6 +41,18 @@ export default async function SehirIlceSektorPage({
   const ilAdi = fromSlug(il);
   const ilceAdi = fromSlug(ilce);
   const sektorAdi = fromSlug(sector);
+
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return (
+      <main className="mx-auto max-w-5xl p-6 text-white">
+        <h1 className="text-2xl font-bold">
+          {ilceAdi} {sektorAdi} İşletmeleri
+        </h1>
+        <p className="mt-2 text-sm opacity-80">Veritabanı bağlantısı yapılandırılmamış.</p>
+      </main>
+    );
+  }
 
   const { data, count } = await supabase
     .from("businesses")
