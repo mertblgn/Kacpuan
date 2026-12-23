@@ -25,6 +25,45 @@ const EMPTY: Filter = { sector: "", il: "", ilce: "", mahalle: "" };
 const TURKEY: Bounds = [[35.8, 25.6], [42.2, 44.9]];
 const RADIUS_KM = 2;
 
+const SECTOR_EMOJI_MAP: Record<string, string> = {
+  eczane: "💊",
+  otel: "🏨",
+  pansiyon: "🏨",
+  "otel / pansiyon": "🏨",
+  kafe: "☕",
+  restoran: "🍽️",
+  lokanta: "🍽️",
+  fırın: "🥐",
+  pastane: "🧁",
+  giyim: "👕",
+  market: "🛒",
+  manav: "🥦",
+  kasap: "🥩",
+  berber: "✂️",
+  kuaför: "💇",
+  sağlık: "🩺",
+  klinik: "🏥",
+  diş: "🦷",
+  veteriner: "🐾",
+  oto: "🔧",
+  servis: "🛠️",
+  teknoloji: "💻",
+  kitap: "📚",
+  kırtasiye: "✏️",
+  spor: "🏋️",
+  banka: "🏦",
+};
+
+function sectorEmoji(sector: string | null | undefined) {
+  const key = norm(sector ?? "").toLowerCase();
+  if (!key) return "📍";
+  if (SECTOR_EMOJI_MAP[key]) return SECTOR_EMOJI_MAP[key];
+  for (const [k, emoji] of Object.entries(SECTOR_EMOJI_MAP)) {
+    if (key.includes(k)) return emoji;
+  }
+  return "📍";
+}
+
 const inArea = (b: Business, f: Filter) =>
   (["il", "ilce", "mahalle"] as const).every((k) => !f[k] || norm(b[k]) === norm(f[k]));
 
@@ -87,7 +126,6 @@ export default function Explorer() {
     return () => { live = false; };
   }, [filter.il, filter.ilce]);
 
-  // Banlı kullanıcının oturumu kapatılır; admin ise panel bağlantısı görünür
   useEffect(() => {
     if (!userId) return;
     const supabase = createClient();
@@ -112,14 +150,12 @@ export default function Explorer() {
     const bySector = all.filter((b) => !filter.sector || norm(b.sector) === norm(filter.sector));
     const byDistance = (list: Business[]) =>
       origin ? [...list].sort((a, b) => distanceKm(origin, a) - distanceKm(origin, b)) : list;
-    // Tıklanan noktada: yarıçap içi veya aynı mahalle. Aksi halde: seçilen il/ilçe/mahalle.
     const local = bySector.filter((b) =>
       point ? distanceKm(point, b) <= RADIUS_KM || (!!filter.mahalle && inArea(b, filter)) : inArea(b, filter));
     const other = fallback === "near" ? byDistance(bySector).slice(0, 5) : fallback === "all" ? bySector : [];
     return { visible: byDistance(local.length ? local : other), noMatch: local.length === 0, origin };
   }, [all, filter, point, anchor, fallback]);
 
-  // Trigger özeti kayıtla birlikte güncellediği için view hemen yeni puanı döndürür
   async function refreshBusiness(id: string) {
     const { data, error } = await createClient().from("business_map").select("*").eq("id", id).maybeSingle();
     if (error || !data) return setStatus("Harita puanı yenilenemedi. Sayfayı yenileyin.");
@@ -189,7 +225,6 @@ export default function Explorer() {
     const list = mode === "near" && origin
       ? [...pool].sort((a, b) => distanceKm(origin, a) - distanceKm(origin, b)).slice(0, 5)
       : pool;
-    // Arama merkezi (origin) değişmez; yalnızca kamera sonuçlara gider
     if (list.length) setCamera(boundsOf(list));
   }
 
@@ -205,13 +240,20 @@ export default function Explorer() {
             {userId && isAdmin && <Link href="/admin" className="text-sm font-semibold underline">Panel</Link>}
             <ThemeToggle />
             <button className="text-sm font-semibold underline" onClick={() => (userId ? createClient().auth.signOut() : setLogin(true))}>
-            {userId ? "Çıkış yap" : "Giriş yap"}
-          </button>
+              {userId ? "Çıkış yap" : "Giriş yap"}
+            </button>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {FIELDS.map(([key, label]) => (
-            <select key={key} aria-label={label} className="field" value={filter[key]} disabled={(key === "ilce" && !filter.il) || (key === "mahalle" && !filter.ilce)} onChange={(e) => choose(key, e.target.value)}>
+            <select
+              key={key}
+              aria-label={label}
+              className="field"
+              value={filter[key]}
+              disabled={(key === "ilce" && !filter.il) || (key === "mahalle" && !filter.ilce)}
+              onChange={(e) => choose(key, e.target.value)}
+            >
               <option value="">{key === "sector" ? "Tüm sektörler" : label}</option>
               {options[key].map((o) => <option key={o}>{o}</option>)}
             </select>
@@ -220,7 +262,6 @@ export default function Explorer() {
       </header>
 
       <div id="harita" className="relative isolate h-[400px] max-h-[58vh] shrink-0 md:h-[500px]">
-        <Map items={visible} camera={camera} point={point} radiusKm={RADIUS_KM} onPick={pick} onSelect={setSelected} />
       </div>
 
       <section aria-live="polite" className="mx-auto w-full max-w-5xl space-y-2 p-4 pb-0 text-sm">
@@ -239,22 +280,52 @@ export default function Explorer() {
           <p>{visible.length} işletme. Bir noktanın çevresini aramak için haritaya dokunun.</p>
         )}
         <ul className="flex gap-2 overflow-x-auto pb-1">
-          {visible.slice(0, 30).map((b) => (
-            <li key={b.id} className="w-52 shrink-0">
-              <button onClick={() => setSelected(b)} className="h-full w-full rounded-xl border border-ink/10 bg-surface p-3 text-left">
-                <span className="block font-semibold">{b.name}</span>
-                <span className="block text-ink/70">{b.sector}, {b.mahalle}</span>
-                <span className="block">{b.avg_rating === null ? "Yeni" : `${Number(b.avg_rating).toFixed(1)}/5`}{point && `, ${distanceKm(point, b).toFixed(1)} km`}</span>
-              </button>
-            </li>
-          ))}
+          {visible.slice(0, 30).map((b) => {
+            const isSelected = selected?.id === b.id;
+            return (
+              <li key={b.id} className="w-60 shrink-0">
+                <button
+                  onClick={() => setSelected(b)}
+                  className={`flex h-full w-full items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                    isSelected
+                      ? "border-brand bg-surface ring-2 ring-brand/40"
+                      : "border-ink/10 bg-surface hover:border-ink/25"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink/5 text-lg"
+                  >
+                    {sectorEmoji(b.sector)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{b.name}</span>
+                    <span className="block truncate text-xs text-ink/70">{b.sector}, {b.mahalle}</span>
+                    <span className="mt-1 block text-xs font-medium">
+                      {b.avg_rating === null ? "Yeni" : `★ ${Number(b.avg_rating).toFixed(1)}/5`}
+                      {point && ` · ${distanceKm(point, b).toFixed(1)} km`}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </section>
 
       <Announcements />
       <Footer />
 
-      {selected && <BusinessDrawer key={selected.id} business={selected} userId={userId} onSaved={() => void refreshBusiness(selected.id)} onLogin={() => setLogin(true)} onClose={() => setSelected(null)} />}
+      {selected && (
+        <BusinessDrawer
+          key={selected.id}
+          business={selected}
+          userId={userId}
+          onSaved={() => void refreshBusiness(selected.id)}
+          onLogin={() => setLogin(true)}
+          onClose={() => setSelected(null)}
+        />
+      )}
       {(onboarding || login) && (
         <AuthModal
           key={onboarding ? "onboarding" : "login"}
