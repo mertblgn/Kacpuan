@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,14 +26,14 @@ export async function generateMetadata({
 
   return {
     title: `${ilceAdi} ${sektorAdi} Puanları | Kaç Puan`,
-    description: `${ilAdi} ${ilceAdi} bölgesindeki ${sector} işletmelerini puan ve konumlarına göre incele.`,
+    description: `${ilAdi} ${ilceAdi} bölgesindeki ${sektorAdi} işletmelerini puan ve konumlarına göre incele.`,
     alternates: {
       canonical: `https://kacpuan.com.tr/sehir/${toSlug(il)}/${toSlug(ilce)}/${toSlug(sector)}`,
     },
   };
 }
 
-export default async function SehirIlceSektorPage({
+async function SehirIlceSektorContent({
   params,
 }: {
   params: Promise<Params>;
@@ -111,5 +112,23 @@ export default async function SehirIlceSektorPage({
         </div>
       )}
     </main>
+  );
+}
+
+export default function SehirIlceSektorPage({
+  params,
+}: {
+  params: Promise<Params>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-5xl p-6 text-white">
+          <div className="text-sm opacity-80">İşletmeler yükleniyor...</div>
+        </main>
+      }
+    >
+      <SehirIlceSektorContent params={params} />
+    </Suspense>
   );
 }
