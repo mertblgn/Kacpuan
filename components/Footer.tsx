@@ -1,6 +1,6 @@
 "use client";
 
-import { CONTACT_EMAIL, KVKK, SITE_NAME, TERMS } from "@/lib/site";
+import { CONTACT_EMAIL, KVKK, RULES, SITE_NAME, TERMS } from "@/lib/site";
 import FeedbackForm from "./FeedbackForm";
 
 const mail = (subject: string) => `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${SITE_NAME}: ${subject}`)}`;
@@ -22,10 +22,10 @@ export default function Footer() {
           <p>İletişim: <a href={mail("İletişim")} className="underline">{CONTACT_EMAIL}</a></p>
         </div>
         <div className="space-y-3">
-          {[["KVKK Aydınlatma Metni", KVKK], ["Kullanıcı Sözleşmesi", TERMS]].map(([title, text]) => (
+          {[["KVKK Aydınlatma Metni", KVKK], ["Kullanıcı Sözleşmesi", TERMS], ["Topluluk Kuralları", RULES]].map(([title, text]) => (
             <details key={title}>
               <summary className="cursor-pointer font-semibold">{title}</summary>
-              <p className="mt-1">{text}</p>
+              <p className="mt-1 whitespace-pre-line">{text}</p>
             </details>
           ))}
           <p className="text-white/70">© {SITE_NAME}</p>

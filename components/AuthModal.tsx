@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { TERMS } from "@/lib/site";
+import { KVKK, RULES, TERMS } from "@/lib/site";
 import { createClient } from "@/lib/supabase";
 
 type Props = { mode: "login" | "onboarding"; initialError?: string; onClose: () => void; onDone: () => void };
@@ -23,6 +23,14 @@ export default function AuthModal({ mode, initialError = "", onClose, onDone }: 
   const [message, setMessage] = useState(initialError);
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
+
+  // Yeniden onayda mevcut takma ad hazır gelsin
+  useEffect(() => {
+    if (mode !== "onboarding") return;
+    createClient().rpc("my_username").then(({ data }) => {
+      if (typeof data === "string") setValue(data);
+    });
+  }, [mode]);
 
   useEffect(() => {
     if (!wait) return;
@@ -69,17 +77,21 @@ export default function AuthModal({ mode, initialError = "", onClose, onDone }: 
   }
 
   const codeStep = login && step === "code";
+  const documents = login
+    ? [["KVKK Aydınlatma Metni", KVKK]]
+    : [["KVKK Aydınlatma Metni", KVKK], ["Kullanıcı Sözleşmesi", TERMS], ["Topluluk Kuralları", RULES]];
 
   return (
     <div className="fixed inset-0 z-[1100] flex items-end justify-center bg-black/60 sm:items-center">
       <form onSubmit={submit} role="dialog" aria-modal="true" className="max-h-[90dvh] w-full max-w-sm space-y-3 overflow-y-auto rounded-t-2xl bg-surface p-5 sm:rounded-2xl">
-        <h2 className="text-lg font-bold">{!login ? "Takma adınızı seçin" : codeStep ? "Kodu girin" : "E-posta ile giriş"}</h2>
+        <h2 className="text-lg font-bold">{!login ? "Takma ad ve sözleşme onayı" : codeStep ? "Kodu girin" : "E-posta ile giriş"}</h2>
 
         {codeStep ? (
           <>
             <p className="break-all text-sm">{value}</p>
             <input key="code" className="field text-center text-2xl tracking-[0.5em]" required autoFocus inputMode="numeric"
-              autoComplete="one-time-code" pattern="[0-9]{6,8}" maxLength={8} onPaste={(e) => { e.preventDefault(); setToken(e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 8)); }} aria-label="6-8 haneli kod" value={token}
+              autoComplete="one-time-code" pattern="[0-9]{6,8}" maxLength={8} aria-label="6-8 haneli kod" value={token}
+              onPaste={(e) => { e.preventDefault(); setToken(e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 8)); }}
               onChange={(e) => setToken(e.target.value.replace(/\D/g, "").slice(0, 8))} />
           </>
         ) : (
@@ -88,17 +100,18 @@ export default function AuthModal({ mode, initialError = "", onClose, onDone }: 
             pattern={login ? undefined : "[A-Za-z0-9_çğıöşüÇĞİÖŞÜ]{3,20}"} value={value} onChange={(e) => setValue(e.target.value)} />
         )}
 
+        {documents.map(([title, text]) => (
+          <details key={title} className="rounded-lg bg-page p-3 text-sm">
+            <summary className="cursor-pointer font-semibold underline">{title}</summary>
+            <p className="mt-2 max-h-40 overflow-y-auto whitespace-pre-line">{text}</p>
+          </details>
+        ))}
+
         {!login && (
-          <>
-            <div className="max-h-32 overflow-y-auto rounded-lg bg-page p-3 text-sm">
-              <p className="font-semibold">Kullanıcı Sözleşmesi</p>
-              <p>{TERMS}</p>
-            </div>
-            <label className="flex gap-2 text-sm">
-              <input type="checkbox" required checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-              Sözleşmeyi okudum, onaylıyorum.
-            </label>
-          </>
+          <label className="flex gap-2 text-sm">
+            <input type="checkbox" required checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+            Kullanıcı Sözleşmesi’ni ve Topluluk Kuralları’nı kabul ediyorum.
+          </label>
         )}
 
         {message && <p role="status" className="text-sm">{message}</p>}
