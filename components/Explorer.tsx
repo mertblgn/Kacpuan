@@ -261,7 +261,15 @@ export default function Explorer() {
         </div>
       </header>
 
-      <div id="harita" className="relative isolate h-[400px] max-h-[58vh] shrink-0 md:h-[500px]">
+            <div id="harita" className="relative isolate h-[400px] max-h-[58vh] shrink-0 md:h-[500px]">
+        <Map
+          items={visible}
+          camera={camera}
+          point={point}
+          radiusKm={RADIUS_KM}
+          onPick={pick}
+          onSelect={setSelected}
+        />
       </div>
 
       <section aria-live="polite" className="mx-auto w-full max-w-5xl space-y-2 p-4 pb-0 text-sm">
