@@ -57,6 +57,7 @@ function Markers({ items, onSelect }: { items: Business[]; onSelect: (b: Busines
   useEffect(() => {
     const group = L.markerClusterGroup({
       showCoverageOnHover: false,
+      chunkedLoading: true,
       maxClusterRadius: 50,
       iconCreateFunction: clusterIcon,
     });

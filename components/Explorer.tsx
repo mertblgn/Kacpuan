@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { boundsOf, distanceKm, geocode, reverse, type Bounds, type LatLng } from "@/lib/geo";
 import { getDistricts, getNeighbourhoods, getProvinces, match, merge, norm } from "@/lib/locations";
 import { SECTORS } from "@/lib/sectors";
+import { sectorStyle } from "@/lib/sectorStyle";
 import { SITE_NAME } from "@/lib/site";
 import { createClient } from "@/lib/supabase";
 import type { Business } from "@/lib/types";
@@ -25,50 +26,15 @@ const EMPTY: Filter = { sector: "", il: "", ilce: "", mahalle: "" };
 const TURKEY: Bounds = [[35.8, 25.6], [42.2, 44.9]];
 const RADIUS_KM = 2;
 
-const SECTOR_EMOJI_MAP: Record<string, string> = {
-  eczane: "💊",
-  otel: "🏨",
-  pansiyon: "🏨",
-  "otel / pansiyon": "🏨",
-  kafe: "☕",
-  restoran: "🍽️",
-  lokanta: "🍽️",
-  fırın: "🥐",
-  pastane: "🧁",
-  giyim: "👕",
-  market: "🛒",
-  manav: "🥦",
-  kasap: "🥩",
-  berber: "✂️",
-  kuaför: "💇",
-  sağlık: "🩺",
-  klinik: "🏥",
-  diş: "🦷",
-  veteriner: "🐾",
-  oto: "🔧",
-  servis: "🛠️",
-  teknoloji: "💻",
-  kitap: "📚",
-  kırtasiye: "✏️",
-  spor: "🏋️",
-  banka: "🏦",
-};
-
-function sectorEmoji(sector: string | null | undefined) {
-  const key = norm(sector ?? "").toLowerCase();
-  if (!key) return "📍";
-  if (SECTOR_EMOJI_MAP[key]) return SECTOR_EMOJI_MAP[key];
-  for (const [k, emoji] of Object.entries(SECTOR_EMOJI_MAP)) {
-    if (key.includes(k)) return emoji;
-  }
-  return "📍";
-}
-
 const inArea = (b: Business, f: Filter) =>
-  (["il", "ilce", "mahalle"] as const).every((k) => !f[k] || norm(b[k]) === norm(f[k]));
+  (["il", "ilce", "mahalle"] as const).every((k) => !f[k] || norm(b[k] ?? "") === norm(f[k]));
+
+// Tekrarları önce ayıklar; binlerce kayıtta çok daha hızlıdır
+const distinct = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => !!v))];
 
 export default function Explorer() {
   const [all, setAll] = useState<Business[]>([]);
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>(EMPTY);
   const [lists, setLists] = useState({ il: [] as string[], ilce: [] as string[], mahalle: [] as string[] });
   const [point, setPoint] = useState<LatLng | null>(null);
@@ -86,13 +52,39 @@ export default function Explorer() {
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
+    let live = true;
     const supabase = createClient();
-    supabase.from("business_map").select("*").then(({ data, error }) => {
-      if (error) {
-        console.error("business_map:", error.code, error.message, error.details, error.hint);
-        setLoadError(error.code || error.message);
-      } else setAll(data as Business[]);
-    });
+    const page = (from: number) =>
+      supabase.from("business_map").select("*", { count: "exact" }).order("id").range(from, from + 999);
+
+    async function loadAll() {
+      const first = await page(0);
+      if (!live) return;
+      if (first.error) {
+        console.error("business_map:", first.error.message);
+        setLoading(false);
+        return setLoadError(first.error.code || first.error.message);
+      }
+      const list = first.data as Business[];
+      setAll(list); // ilk 1000 hemen görünsün
+
+      const starts: number[] = [];
+      for (let from = 1000; from < (first.count ?? 0); from += 1000) starts.push(from);
+      const rest: Business[] = [];
+      for (let i = 0; i < starts.length; i += 5) {
+        const results = await Promise.all(starts.slice(i, i + 5).map(page));
+        if (!live) return;
+        if (results.some((r) => r.error)) {
+          setStatus("İşletmelerin bir kısmı alınamadı. Sayfayı yenileyin.");
+          break;
+        }
+        results.forEach((r) => rest.push(...(r.data as Business[])));
+      }
+      if (rest.length) setAll([...list, ...rest]);
+      setLoading(false);
+    }
+    void loadAll();
+
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       setUserId(session?.user.id ?? null);
       if (session) setLogin(false);
@@ -102,7 +94,10 @@ export default function Explorer() {
         setLogin(true);
       }
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      live = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -138,12 +133,16 @@ export default function Explorer() {
     });
   }, [userId]);
 
-  const options: Record<Key, string[]> = {
-    sector: merge(SECTORS, all.map((b) => b.sector)),
-    il: merge(lists.il, all.map((b) => b.il)),
-    ilce: filter.il ? merge(lists.ilce, all.filter((b) => inArea(b, { ...EMPTY, il: filter.il })).map((b) => b.ilce)) : [],
-    mahalle: filter.ilce ? merge(lists.mahalle, all.filter((b) => inArea(b, { ...filter, mahalle: "" })).map((b) => b.mahalle)) : [],
-  };
+  const options: Record<Key, string[]> = useMemo(() => ({
+    sector: merge(SECTORS, distinct(all.map((b) => b.sector))),
+    il: merge(lists.il, distinct(all.map((b) => b.il))),
+    ilce: filter.il
+      ? merge(lists.ilce, distinct(all.filter((b) => inArea(b, { ...EMPTY, il: filter.il })).map((b) => b.ilce)))
+      : [],
+    mahalle: filter.ilce
+      ? merge(lists.mahalle, distinct(all.filter((b) => inArea(b, { ...EMPTY, il: filter.il, ilce: filter.ilce })).map((b) => b.mahalle)))
+      : [],
+  }), [all, lists, filter.il, filter.ilce]);
 
   const { visible, noMatch, origin } = useMemo(() => {
     const origin = point ?? anchor;
@@ -261,7 +260,7 @@ export default function Explorer() {
         </div>
       </header>
 
-            <div id="harita" className="relative isolate h-[400px] max-h-[58vh] shrink-0 md:h-[500px]">
+      <div id="harita" className="relative isolate h-[400px] max-h-[58vh] shrink-0 md:h-[500px]">
         <Map
           items={visible}
           camera={camera}
@@ -276,6 +275,8 @@ export default function Explorer() {
         {status && <p>{status}</p>}
         {loadError ? (
           <p>İşletmeler alınamadı ({loadError}). Sayfayı yenileyin.</p>
+        ) : noMatch && loading ? (
+          <p>İşletmeler yükleniyor…</p>
         ) : noMatch ? (
           <div className="rounded-xl bg-surface p-3">
             <p className="font-semibold">Bu bölgede {filter.sector || "seçiminiz"} için henüz kayıt yok.</p>
@@ -285,39 +286,33 @@ export default function Explorer() {
             </div>
           </div>
         ) : (
-          <p>{visible.length} işletme. Bir noktanın çevresini aramak için haritaya dokunun.</p>
+          <p>{visible.length} işletme{loading && " (yükleniyor…)"}. Bir noktanın çevresini aramak için haritaya dokunun.</p>
         )}
         <ul className="flex gap-2 overflow-x-auto pb-1">
-          {visible.slice(0, 30).map((b) => {
-            const isSelected = selected?.id === b.id;
-            return (
-              <li key={b.id} className="w-60 shrink-0">
-                <button
-                  onClick={() => setSelected(b)}
-                  className={`flex h-full w-full items-start gap-2.5 rounded-xl border p-3 text-left transition ${
-                    isSelected
-                      ? "border-brand bg-surface ring-2 ring-brand/40"
-                      : "border-ink/10 bg-surface hover:border-ink/25"
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink/5 text-lg"
-                  >
-                    {sectorEmoji(b.sector)}
+          {visible.slice(0, 30).map((b) => (
+            <li key={b.id} className="w-60 shrink-0">
+              <button
+                onClick={() => setSelected(b)}
+                className={`flex h-full w-full items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                  selected?.id === b.id
+                    ? "border-brand bg-surface ring-2 ring-brand/40"
+                    : "border-ink/10 bg-surface hover:border-ink/25"
+                }`}
+              >
+                <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink/5 text-lg">
+                  {sectorStyle(b.sector).emoji}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{b.name}</span>
+                  <span className="block truncate text-xs text-ink/70">{[b.sector, b.mahalle].filter(Boolean).join(", ")}</span>
+                  <span className="mt-1 block text-xs font-medium">
+                    {b.avg_rating === null ? "Yeni" : `★ ${Number(b.avg_rating).toFixed(1)}/5`}
+                    {point && ` · ${distanceKm(point, b).toFixed(1)} km`}
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{b.name}</span>
-                    <span className="block truncate text-xs text-ink/70">{b.sector}, {b.mahalle}</span>
-                    <span className="mt-1 block text-xs font-medium">
-                      {b.avg_rating === null ? "Yeni" : `★ ${Number(b.avg_rating).toFixed(1)}/5`}
-                      {point && ` · ${distanceKm(point, b).toFixed(1)} km`}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+                </span>
+              </button>
+            </li>
+          ))}
         </ul>
       </section>
 
