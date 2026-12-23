@@ -2,7 +2,7 @@
 
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import type { Bounds, LatLng } from "@/lib/geo";
 import type { Business } from "@/lib/types";
@@ -14,18 +14,17 @@ const LABELS_URL =
 const FALLBACK_OSM_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 function pinColor(rating: number | null) {
-  if (rating === null) return "#94a3b8"; // Yeni / Henüz puanlanmamış
-  if (rating >= 4.5) return "#22c55e"; // 4.5+
-  if (rating >= 4.0) return "#3b82f6"; // 4.0 - 4.5
-  if (rating >= 3.5) return "#eab308"; // 3.5 - 4.0
-  return "#ef4444"; // 3.5 altı
+  if (rating === null) return "#94a3b8";
+  if (rating >= 4.5) return "#22c55e";
+  if (rating >= 4.0) return "#3b82f6";
+  if (rating >= 3.5) return "#eab308";
+  return "#ef4444";
 }
 
 function makeIcon(rating: number | null, zoom: number) {
   const color = pinColor(rating);
   const label = rating === null ? "•" : Number(rating).toFixed(1);
 
-  // Uzak zoom'da metin yerine sade nokta; yaklaşınca puan rozeti
   if (zoom < 9) {
     return L.divIcon({
       className: "",
@@ -56,6 +55,16 @@ function Controller({
 
   useEffect(() => {
     onZoomChange(map.getZoom());
+    const t = window.setTimeout(() => map.invalidateSize(), 150);
+
+    const container = map.getContainer();
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(container);
+
+    return () => {
+      window.clearTimeout(t);
+      ro.disconnect();
+    };
   }, [map, onZoomChange]);
 
   useEffect(() => {
@@ -87,14 +96,21 @@ type Props = {
 export default function Map({ items, camera, point, radiusKm, onPick, onSelect }: Props) {
   const [zoom, setZoom] = useState(6);
   const [useFallback, setUseFallback] = useState(false);
-  const [tileErrors, setTileErrors] = useState(0);
+
+  const validItems = useMemo(
+    () =>
+      items.filter(
+        (b) =>
+          typeof b.lat === "number" &&
+          typeof b.lng === "number" &&
+          Number.isFinite(b.lat) &&
+          Number.isFinite(b.lng)
+      ),
+    [items]
+  );
 
   const handleTileError = () => {
-    setTileErrors((prev) => {
-      const next = prev + 1;
-      if (next >= 8) setUseFallback(true);
-      return next;
-    });
+    setUseFallback(true);
   };
 
   return (
@@ -102,7 +118,7 @@ export default function Map({ items, camera, point, radiusKm, onPick, onSelect }
       center={[39, 35]}
       zoom={6}
       className="h-full w-full"
-      style={{ background: "#0f172a" }}
+      style={{ background: "#0f172a", minHeight: "360px" }}
     >
       {!useFallback ? (
         <>
@@ -117,6 +133,7 @@ export default function Map({ items, camera, point, radiusKm, onPick, onSelect }
             url={LABELS_URL}
             maxZoom={19}
             opacity={0.85}
+            eventHandlers={{ tileerror: handleTileError }}
           />
         </>
       ) : (
@@ -146,7 +163,7 @@ export default function Map({ items, camera, point, radiusKm, onPick, onSelect }
         </>
       )}
 
-      {items.map((b) => (
+      {validItems.map((b) => (
         <Marker
           key={b.id}
           position={[b.lat, b.lng]}
