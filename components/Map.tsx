@@ -125,7 +125,7 @@ function Controller({ camera, onPick, onView }: {
   }, [map]);
 
   useEffect(() => {
-    if (camera) map.flyToBounds(camera, { padding: [30, 30], maxZoom: 16, duration: 1.2 });
+    if (camera) map.flyToBounds(camera, { padding: [30, 30], maxZoom: camera[0][0] === camera[1][0] && camera[0][1] === camera[1][1] ? 18 : 16, duration: 1.2 });
   }, [camera, map]);
 
   return null;

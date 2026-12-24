@@ -17,6 +17,7 @@ import BusinessDrawer from "./BusinessDrawer";
 import Footer from "./Footer";
 import type { Cluster, MapView } from "./Map";
 import ThemeToggle from "./ThemeToggle";
+import InstallButton from "./InstallButton";
 
 const Map = dynamic(() => import("./Map"), { ssr: false, loading: () => <p className="p-4">Harita yükleniyor…</p> });
 
@@ -130,14 +131,46 @@ export default function Explorer() {
       .sort((a, b) => distanceKm(point, a) - distanceKm(point, b));
   }, [items, point]);
 
+  const [area, setArea] = useState<Business[] | null>(null);
+  const [shown, setShown] = useState(30);
+  const byArea = !point && !!filter.ilce;
+
+  useEffect(() => {
+    setArea(null);
+    setShown(30);
+    if (!byArea) return;
+    let live = true;
+    let query = createClient().from("business_map").select("*").eq("il", filter.il).eq("ilce", filter.ilce);
+    if (filter.sector) query = query.eq("sector", filter.sector);
+    const mahalle = filter.mahalle.replace(/["\\%]/g, "");
+    if (mahalle) query = query.or(`mahalle.ilike."%${mahalle}%",address.ilike."%${mahalle}%"`);
+    query.order("avg_rating", { ascending: false, nullsFirst: false })
+      .order("review_count", { ascending: false }).order("name").limit(1000)
+      .then(({ data, error }) => {
+        if (!live) return;
+        if (error) setStatus(`Liste alınamadı: ${error.message}`);
+        setArea((data ?? []) as Business[]);
+      });
+    return () => { live = false; };
+  }, [byArea, filter.il, filter.ilce, filter.sector, filter.mahalle]);
+
+  const list = byArea ? area ?? [] : visible;
+
   const total = clusters.reduce((sum, c) => sum + Number(c.total), 0);
   const zoomedOut = !!view && view.zoom < LIST_ZOOM;
+
+  function showOnMap(b: Business) {
+    setSelected(b);
+    setCamera([[b.lat, b.lng], [b.lat, b.lng]]);
+    document.getElementById("harita")?.scrollIntoView({ behavior: "smooth" });
+  }
 
   async function refreshBusiness(id: string) {
     const { data, error } = await createClient().from("business_map").select("*").eq("id", id).maybeSingle();
     if (error || !data) return setStatus("Harita puanı yenilenemedi. Sayfayı yenileyin.");
     const fresh = data as Business;
     setItems((list) => list.map((b) => (b.id === id ? fresh : b)));
+    setArea((a) => a && a.map((b) => (b.id === id ? fresh : b)));
     setSelected((b) => (b?.id === id ? fresh : b));
   }
 
@@ -196,7 +229,8 @@ export default function Explorer() {
           </h1>
           <div className="flex items-center gap-2">
             {userId && isAdmin && <Link href="/admin" className="text-sm font-semibold underline">Panel</Link>}
-            <ThemeToggle />
+<InstallButton />            
+<ThemeToggle />
             <button className="text-sm font-semibold underline" onClick={() => (userId ? createClient().auth.signOut() : setLogin(true))}>
               {userId ? "Çıkış yap" : "Giriş yap"}
             </button>
@@ -235,16 +269,17 @@ export default function Explorer() {
       <section aria-live="polite" className="mx-auto w-full max-w-5xl space-y-2 p-4 pb-0 text-sm">
         {status && <p>{status}</p>}
         <p>
-          {loadError ? `İşletmeler alınamadı: ${loadError}`
+          {byArea ? (area === null ? "Yükleniyor…" : `${filter.ilce}: ${area.length} işletme${area.length === 1000 ? " (ilk 1000)" : ""}, yüksek puanlılar önce.`)
+            : loadError ? `İşletmeler alınamadı: ${loadError}`
             : loading ? "Yükleniyor…"
             : zoomedOut ? `Bu görünümde ${total} işletme. Listeyi görmek için yaklaşın.`
             : `${visible.length} işletme${items.length === 500 ? " (ilk 500, daha fazlası için yaklaşın)" : ""}.`}
         </p>
         <ul className="flex gap-2 overflow-x-auto pb-1">
-          {visible.slice(0, 30).map((b) => (
+          {list.slice(0, shown).map((b) => (
             <li key={b.id} className="w-60 shrink-0">
               <button
-                onClick={() => setSelected(b)}
+                onClick={() => showOnMap(b)}
                 className={`flex h-full w-full items-start gap-2.5 rounded-xl border p-3 text-left transition ${
                   selected?.id === b.id
                     ? "border-brand bg-surface ring-2 ring-brand/40"
@@ -266,6 +301,9 @@ export default function Explorer() {
             </li>
           ))}
         </ul>
+        {list.length > shown && (
+          <button type="button" className="btn-alt" onClick={() => setShown(shown + 30)}>Daha fazla göster</button>
+        )}
       </section>
 
       <Announcements sector={filter.sector} userId={userId} />
