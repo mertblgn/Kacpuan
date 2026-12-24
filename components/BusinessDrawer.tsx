@@ -20,6 +20,12 @@ export default function BusinessDrawer({ business, userId, onLogin, onClose, onS
   const [notice, setNotice] = useState("");
   const [reporting, setReporting] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [ad, setAd] = useState<{ ad_text: string; image_path: string | null } | null>(null);
+
+  useEffect(() => {
+    createClient().from("business_ads").select("ad_text,image_path").eq("business_id", business.id).maybeSingle()
+      .then(({ data }) => setAd(data));
+  }, [business.id]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -53,7 +59,7 @@ export default function BusinessDrawer({ business, userId, onLogin, onClose, onS
         <div className="flex-1">
           <h2 className="text-xl font-bold">{business.name}</h2>
           <p className="text-sm font-medium">{business.sector}</p>
-          <p className="text-sm text-ink/70">{business.address}, {business.mahalle}, {business.ilce}/{business.il}</p>
+          <p className="text-sm text-ink/70">{[business.address, business.mahalle, `${business.ilce}/${business.il}`].filter(Boolean).join(", ")}</p>
         </div>
         <button onClick={onClose} aria-label="Kapat" className="p-2"><X size={20} /></button>
       </header>
@@ -77,6 +83,16 @@ export default function BusinessDrawer({ business, userId, onLogin, onClose, onS
         {state === "error" && <p>Bilgiler alınamadı. Kartı kapatıp tekrar açın.</p>}
         {state === "ready" && (
           <>
+            {ad && (ad.ad_text || ad.image_path) && (
+              <section aria-label="Reklam" className="space-y-2 rounded-xl border border-ink/10 p-3">
+                <p className="text-xs font-semibold text-ink/60">Reklam</p>
+                {ad.image_path && (
+                  <img src={createClient().storage.from("gorseller").getPublicUrl(ad.image_path).data.publicUrl}
+                    alt={business.name} className="max-h-56 w-full rounded-lg object-cover" />
+                )}
+                {ad.ad_text && <p className="whitespace-pre-line break-words text-sm">{ad.ad_text}</p>}
+              </section>
+            )}
             <section className="rounded-xl bg-page p-4">
               <h3 className="font-semibold">Bu ay</h3>
               {current ? (

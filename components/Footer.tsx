@@ -19,6 +19,7 @@ export default function Footer() {
             </p>
           </details>
           <FeedbackForm />
+          <a href="/isletmem" className="block font-semibold underline">İşletme sahibi misiniz?</a>
           <p>İletişim: <a href={mail("İletişim")} className="underline">{CONTACT_EMAIL}</a></p>
         </div>
         <div className="space-y-3">

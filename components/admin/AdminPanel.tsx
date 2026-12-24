@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import ThemeToggle from "../ThemeToggle";
 import AnnouncementsAdmin from "./AnnouncementsAdmin";
+import Claims from "./Claims";
 import Businesses from "./Businesses";
 import Disputes from "./Disputes";
 import Feedback from "./Feedback";
 import Reports from "./Reports";
 import Users from "./Users";
 
-const TABS = ["İtirazlar", "İşletmeler", "Raporlar", "Kullanıcılar", "Duyurular", "Geri bildirim", "Trafik"] as const;
+const TABS = ["İtirazlar", "İşletmeler", "Raporlar", "Kullanıcılar", "Duyurular", "Geri bildirim", "Sahiplenme", "Trafik"] as const;
 
 export default function AdminPanel() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("İtirazlar");
@@ -37,6 +38,7 @@ export default function AdminPanel() {
       {tab === "Kullanıcılar" && <Users />}
       {tab === "Duyurular" && <AnnouncementsAdmin />}
       {tab === "Geri bildirim" && <Feedback />}
+      {tab === "Sahiplenme" && <Claims />}
       {tab === "Trafik" && (
         <section className="card space-y-2">
           <h2 className="font-semibold">Ziyaretçi trafiği</h2>

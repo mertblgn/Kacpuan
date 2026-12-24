@@ -155,7 +155,35 @@ export default function Explorer() {
     return () => { live = false; };
   }, [byArea, filter.il, filter.ilce, filter.sector, filter.mahalle]);
 
-  const list = byArea ? area ?? [] : visible;
+  const [query, setQuery] = useState("");
+  const [term, setTerm] = useState("");
+  const [hits, setHits] = useState<Business[] | null>(null);
+
+  useEffect(() => {
+    setHits(null);
+    setShown(30);
+    if (!term) return;
+    let live = true;
+    let q = createClient().from("business_map").select("*").ilike("name", `%${term.replace(/[\\%_]/g, "\\$&")}%`);
+    if (filter.il) q = q.eq("il", filter.il);
+    if (filter.ilce) q = q.eq("ilce", filter.ilce);
+    if (filter.sector) q = q.eq("sector", filter.sector);
+    q.order("avg_rating", { ascending: false, nullsFirst: false }).order("name").limit(500)
+      .then(({ data, error }) => {
+        if (!live) return;
+        if (error) setStatus(`Arama yapılamadı: ${error.message}`);
+        const found = (data ?? []) as Business[];
+        setHits(found);
+        if (found.length) {
+          const lats = found.map((b) => b.lat);
+          const lngs = found.map((b) => b.lng);
+          setCamera([[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]]);
+        }
+      });
+    return () => { live = false; };
+  }, [term, filter.il, filter.ilce, filter.sector]);
+
+  const list = hits ?? (byArea ? area ?? [] : visible);
 
   const total = clusters.reduce((sum, c) => sum + Number(c.total), 0);
   const zoomedOut = !!view && view.zoom < LIST_ZOOM;
@@ -171,6 +199,7 @@ export default function Explorer() {
     if (error || !data) return setStatus("Harita puanı yenilenemedi. Sayfayı yenileyin.");
     const fresh = data as Business;
     setItems((list) => list.map((b) => (b.id === id ? fresh : b)));
+    setHits((a) => a && a.map((b) => (b.id === id ? fresh : b)));
     setArea((a) => a && a.map((b) => (b.id === id ? fresh : b)));
     setSelected((b) => (b?.id === id ? fresh : b));
   }
@@ -207,6 +236,7 @@ export default function Explorer() {
   async function pick(p: LatLng) {
     const id = ++request.current;
     setPoint(p);
+    setTerm("");
     setSelected(null);
     setFilter((f) => ({ ...EMPTY, sector: f.sector }));
     setStatus("Adres bulunuyor…");
@@ -255,12 +285,18 @@ export default function Explorer() {
             </select>
           ))}
         </div>
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setStatus(""); setPoint(null); setTerm(query.trim()); }}>
+          <input className="field renk-filtre" aria-label="İşletme adı" placeholder="İşletme adı ara (en az 3 harf)" minLength={3} required
+            value={query} onChange={(e) => setQuery(e.target.value)} />
+          <button className="btn">Ara</button>
+          {term && <button type="button" className="btn-alt" onClick={() => { setTerm(""); setQuery(""); }}>Temizle</button>}
+        </form>
       </header>
 
       <div id="harita" className="relative isolate mx-auto mt-3 h-[400px] max-h-[58vh] w-[calc(100%-1.5rem)] max-w-5xl shrink-0 overflow-hidden rounded-2xl border-2 border-brand/50 shadow-lg md:h-[500px]">
         <Map
-          items={visible}
-          clusters={clusters}
+          items={hits ?? visible}
+          clusters={hits ? [] : clusters}
           camera={camera}
           point={point}
           radiusKm={RADIUS_KM}
@@ -273,7 +309,7 @@ export default function Explorer() {
       <section aria-live="polite" className="mx-auto w-full max-w-5xl space-y-2 p-4 pb-0 text-sm">
         {status && <p>{status}</p>}
         <p>
-          {byArea ? (area === null ? "Yükleniyor…" : `${filter.ilce}: ${area.length} işletme${area.length === 1000 ? " (ilk 1000)" : ""}, yüksek puanlılar önce.`)
+          {hits ? `“${term}” için ${hits.length} sonuç${hits.length === 500 ? " (ilk 500, il seçerek daraltın)" : ""}.` : byArea ? (area === null ? "Yükleniyor…" : `${filter.ilce}: ${area.length} işletme${area.length === 1000 ? " (ilk 1000)" : ""}, yüksek puanlılar önce.`)
             : loadError ? `İşletmeler alınamadı: ${loadError}`
             : loading ? "Yükleniyor…"
             : zoomedOut ? `Bu görünümde ${total} işletme. Listeyi görmek için yaklaşın.`
