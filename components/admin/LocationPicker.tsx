@@ -21,7 +21,7 @@ function ClickToMove({ onChange }: Pick<Props, "onChange">) {
 export default function LocationPicker({ lat, lng, onChange }: Props) {
   return (
     <MapContainer center={[lat, lng]} zoom={18} maxZoom={19} style={{ height: 320 }}>
-      <TileLayer attribution="Powered by Esri" maxZoom={19}
+      <TileLayer attribution="Powered by Esri" maxZoom={19} maxNativeZoom={18}
         url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" />
       <Marker position={[lat, lng]} icon={icon} draggable
         eventHandlers={{ dragend: (e) => { const p = e.target.getLatLng(); onChange(p.lat, p.lng); } }} />
