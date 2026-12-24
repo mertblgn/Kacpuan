@@ -5,6 +5,8 @@ import { getDistricts, getNeighbourhoods, getProvinces } from "@/lib/locations";
 import { SECTORS } from "@/lib/sectors";
 import { createClient } from "@/lib/supabase";
 import BulkUpload from "./BulkUpload";
+import dynamic from "next/dynamic";
+const LocationPicker = dynamic(() => import("./LocationPicker"), { ssr: false });
 
 const FIELDS = [["name", "Ad"], ["sector", "Sektör"], ["il", "İl"], ["ilce", "İlçe"], ["mahalle", "Mahalle"], ["address", "Adres"], ["lat", "Enlem (lat)"], ["lng", "Boylam (lng)"]] as const;
 type Form = Record<(typeof FIELDS)[number][0], string>;
@@ -112,6 +114,13 @@ export default function Businesses() {
               <datalist id={`list-${key}`}>{lists[key]?.map((v) => <option key={v} value={v} />)}</datalist>
             </label>
           ))}
+
+{Number(form.lat) && Number(form.lng) ? (
+  <div className="md:col-span-2">
+    <LocationPicker key={editing} lat={Number(form.lat)} lng={Number(form.lng)}
+      onChange={(lat, lng) => setForm((f) => ({ ...f, lat: lat.toFixed(6), lng: lng.toFixed(6) }))} />
+  </div>
+) : null}
           <button className="btn">Kaydet</button>
           <button type="button" className="btn-alt" onClick={() => setEditing(null)}>Vazgeç</button>
         </form>
