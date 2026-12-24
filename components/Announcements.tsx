@@ -20,7 +20,7 @@ export default function Announcements({ sector, userId }: { sector: string; user
 
   return (
     <section aria-labelledby="duyurular" className="mx-auto w-full max-w-5xl p-4">
-      <div className="rounded-2xl border-l-4 border-sun bg-surface p-4">
+      <div className="rounded-2xl border-l-4 border-sun bg-surface p-4 renk-duyuru">
         <h2 id="duyurular" className="text-lg font-bold">Duyurular</h2>
         {!shown.length && <p className="mt-2 text-sm">Henüz duyuru yok.</p>}
         <ul className="mt-2 divide-y divide-ink/10">

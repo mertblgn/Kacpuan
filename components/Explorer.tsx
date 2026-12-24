@@ -14,6 +14,7 @@ import type { Business } from "@/lib/types";
 import Announcements from "./Announcements";
 import AuthModal from "./AuthModal";
 import BusinessDrawer from "./BusinessDrawer";
+import Explore from "./Explore";
 import Footer from "./Footer";
 import type { Cluster, MapView } from "./Map";
 import ThemeToggle from "./ThemeToggle";
@@ -192,7 +193,10 @@ export default function Explorer() {
   function choose(key: Key, value: string) {
     const next = { ...filter, [key]: value };
     setSelected(null);
-    if (key === "sector") return setFilter(next);
+    if (key === "sector") {
+      if (value) void createClient().rpc("log_sector", { p_sector: value }).then();
+      return setFilter(next);
+    }
     if (key === "il") next.ilce = next.mahalle = "";
     if (key === "ilce") next.mahalle = "";
     setFilter(next);
@@ -223,16 +227,16 @@ export default function Explorer() {
     <main className="flex min-h-dvh flex-col">
       <header className="space-y-2 border-b-4 border-brand bg-surface p-3">
         <div className="flex items-center justify-between">
-          <h1 className="flex items-center gap-2 text-xl font-extrabold">
-            <Image src="/logo.png" alt="" width={48} height={48} sizes="48px" priority className="rounded-lg ring-1 ring-navy/15" />
-            {SITE_NAME}
+          <h1 className="flex items-center gap-2 whitespace-nowrap text-lg font-extrabold sm:text-xl">
+            <Image src="/logo.png" alt="" width={64} height={64} sizes="64px" priority className="h-12 w-12 rounded-lg object-contain sm:h-16 sm:w-16" />
+            <span className="font-serif text-xl italic text-[#d4a017] sm:text-3xl">{SITE_NAME}</span>
           </h1>
           <div className="flex items-center gap-2">
-            {userId && isAdmin && <Link href="/admin" className="text-sm font-semibold underline">Panel</Link>}
+            {userId && isAdmin && <Link href="/admin" className="whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold transition border-ink/15 bg-page hover:border-brand">Panel</Link>}
 <InstallButton />            
 <ThemeToggle />
-            <button className="text-sm font-semibold underline" onClick={() => (userId ? createClient().auth.signOut() : setLogin(true))}>
-              {userId ? "Çıkış yap" : "Giriş yap"}
+            <button className="whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold transition border-ink/15 bg-page hover:border-brand" onClick={() => (userId ? createClient().auth.signOut() : setLogin(true))}>
+              {userId ? "Çıkış" : "Giriş"}
             </button>
           </div>
         </div>
@@ -241,7 +245,7 @@ export default function Explorer() {
             <select
               key={key}
               aria-label={label}
-              className="field"
+              className="field renk-filtre"
               value={filter[key]}
               disabled={(key === "ilce" && !filter.il) || (key === "mahalle" && !filter.ilce)}
               onChange={(e) => choose(key, e.target.value)}
@@ -253,7 +257,7 @@ export default function Explorer() {
         </div>
       </header>
 
-      <div id="harita" className="relative isolate h-[400px] max-h-[58vh] shrink-0 md:h-[500px]">
+      <div id="harita" className="relative isolate mx-auto mt-3 h-[400px] max-h-[58vh] w-[calc(100%-1.5rem)] max-w-5xl shrink-0 overflow-hidden rounded-2xl border-2 border-brand/50 shadow-lg md:h-[500px]">
         <Map
           items={visible}
           clusters={clusters}
@@ -280,7 +284,7 @@ export default function Explorer() {
             <li key={b.id} className="w-60 shrink-0">
               <button
                 onClick={() => showOnMap(b)}
-                className={`flex h-full w-full items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                className={`renk-kart flex h-full w-full items-start gap-2.5 rounded-xl border p-3 text-left transition ${
                   selected?.id === b.id
                     ? "border-brand bg-surface ring-2 ring-brand/40"
                     : "border-ink/10 bg-surface hover:border-ink/25"
@@ -306,7 +310,16 @@ export default function Explorer() {
         )}
       </section>
 
-      <Announcements sector={filter.sector} userId={userId} />
+      <div className="mx-auto grid w-full max-w-5xl items-start md:grid-cols-2">
+        <Explore
+          onSector={(s) => { choose("sector", s); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          onBusiness={async (id) => {
+            const { data } = await createClient().from("business_map").select("*").eq("id", id).maybeSingle();
+            if (data) showOnMap(data as Business);
+          }}
+        />
+        <Announcements sector={filter.sector} userId={userId} />
+      </div>
       <Footer />
 
       {selected && (

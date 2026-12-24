@@ -30,8 +30,8 @@ export default function InstallButton() {
   }
 
   return (
-    <div className="relative mr-4">
-      <button type="button" className="btn-alt text-sm" onClick={install}>📲 Uygulamayı yükle</button>
+    <div className="relative mr-1 sm:mr-4">
+      <button type="button" className="whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold transition border-brand bg-brand text-navy hover:opacity-90" onClick={install}>📲 Yükle</button>
       {help && (
         <p role="status" className="card absolute right-0 top-full z-[1200] mt-2 w-60 text-sm shadow-lg">
           iPhone: Safari’de Paylaş düğmesine, ardından “Ana Ekrana Ekle”ye dokunun.
