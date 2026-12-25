@@ -10,11 +10,20 @@ import { createClient } from "@/lib/supabase";
 const LocationPicker = dynamic(() => import("@/components/admin/LocationPicker"), { ssr: false });
 type Claim = { id: number; status: string; business_id: string; name: string; mahalle: string; address: string; lat: number; lng: number };
 type Found = { id: string; name: string; address: string };
-const STATUS: Record<string, string> = { pending: "Onay bekliyor", approved: "Onaylandı", rejected: "Reddedildi" };
+
+const STATUS: Record<string, { label: string; tone: string }> = {
+  pending: { label: "Onay bekliyor", tone: "bg-sun/30" },
+  approved: { label: "Onaylandı", tone: "bg-mint/30" },
+  rejected: { label: "Reddedildi", tone: "bg-red-500/20" },
+};
 
 export default function Page() {
   const [userId, setUserId] = useState("");
+  const [ready, setReady] = useState(false);
   const [claims, setClaims] = useState<Claim[]>([]);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [tab, setTab] = useState<"location" | "ad">("location");
+  const [adding, setAdding] = useState(false);
   const [il, setIl] = useState("");
   const [ilce, setIlce] = useState("");
   const [name, setName] = useState("");
@@ -22,6 +31,7 @@ export default function Page() {
   const [districts, setDistricts] = useState<string[]>([]);
   const [found, setFound] = useState<Found[]>([]);
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     const { data, error } = await createClient().rpc("my_claims");
@@ -30,9 +40,10 @@ export default function Page() {
   }, []);
 
   useEffect(() => {
-    createClient().auth.getSession().then(({ data }) => {
+    createClient().auth.getSession().then(async ({ data }) => {
       setUserId(data.session?.user.id ?? "");
-      if (data.session) void load();
+      if (data.session) await load();
+      setReady(true);
     });
     getProvinces().then(setProvinces);
   }, [load]);
@@ -47,6 +58,7 @@ export default function Page() {
 
   async function claim(businessId: string, file?: File) {
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return setMessage("Dosya 5 MB’den büyük olamaz.");
     setMessage("Gönderiliyor…");
     const db = createClient();
     const path = `${userId}/${crypto.randomUUID()}.${file.name.split(".").pop()?.toLowerCase()}`;
@@ -58,6 +70,7 @@ export default function Page() {
       return setMessage(error.code === "23505" ? "Bu işletme için başvurunuz zaten var." : error.message);
     }
     setFound([]);
+    setAdding(false);
     setMessage("Başvurunuz alındı.");
     await load();
   }
@@ -69,45 +82,124 @@ export default function Page() {
     setMessage(error?.message ?? "Kaydedildi.");
   }
 
+  async function remove(c: Claim) {
+    const question = c.status === "approved"
+      ? `${c.name} için sahipliği bırakmak istiyor musunuz? İşletme ve yorumları sitede kalır.`
+      : `${c.name} başvurusu ve yüklediğiniz levha silinsin mi?`;
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    const db = createClient();
+    const { data: path, error } = await db.rpc("delete_my_claim", { p_claim: c.id });
+    if (error) setMessage(error.message);
+    else {
+      const file = path ? await db.storage.from("levhalar").remove([path as string]) : null;
+      setMessage(file && (file.error || !file.data.length)
+        ? "Başvuru silindi ancak dosya silinemedi. Lütfen bize bildirin."
+        : c.status === "approved" ? "Sahiplik bırakıldı." : "Başvuru silindi.");
+      await load();
+    }
+    setBusy(false);
+  }
+
+  async function reportClosed(c: Claim) {
+    if (!window.confirm(`${c.name} kapandı olarak bildirilsin mi? Onaydan sonra haritadan kaldırılır.`)) return;
+    const { error } = await createClient().rpc("report_closed", { p_business: c.business_id });
+    setMessage(error?.message ?? "Kapanış bildiriminiz alındı. İncelendikten sonra işletme kaldırılacak.");
+  }
+
   const edit = (id: number, patch: Partial<Claim>) => setClaims((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  const tabClass = (t: typeof tab) => `flex-1 rounded-lg py-2 font-semibold ${tab === t ? "bg-brand text-navy" : "bg-page"}`;
 
   return (
-    <main className="mx-auto max-w-2xl space-y-3 p-4 text-sm">
-      <Link href="/" className="underline">Siteye dön</Link>
-      <h1 className="text-xl font-extrabold">İşletmem</h1>
+    <main className="mx-auto max-w-xl space-y-4 p-4 text-base">
+      <header className="flex items-center justify-between">
+        <h1 className="text-2xl font-extrabold">İşletmem</h1>
+        <Link href="/" className="text-sm underline">Siteye dön</Link>
+      </header>
       {message && <p role="status" className="card">{message}</p>}
-      {!userId ? <p>Devam etmek için ana sayfadan giriş yapın.</p> : (
+
+      {!ready ? <p>Yükleniyor…</p> : !userId ? <p>Devam etmek için ana sayfadan giriş yapın.</p> : (
         <>
-          {claims.map((c) => (
-            <div key={c.id} className="card space-y-2">
-              <p className="font-semibold">{c.name}: {STATUS[c.status]}</p>
-              {c.status === "approved" && (
-                <>
-                  <input className="field" aria-label="Mahalle" placeholder="Mahalle" value={c.mahalle ?? ""} onChange={(e) => edit(c.id, { mahalle: e.target.value })} />
-                  <input className="field" aria-label="Adres" placeholder="Adres" value={c.address ?? ""} onChange={(e) => edit(c.id, { address: e.target.value })} />
-                  <LocationPicker lat={c.lat} lng={c.lng} onChange={(lat, lng) => edit(c.id, { lat, lng })} />
-                  <button type="button" className="btn" onClick={() => void save(c)}>Adres ve konumu kaydet</button>
-                  <OwnerAdForm businessId={c.business_id} />
-                </>
-              )}
-            </div>
-          ))}
-          <h2 className="font-semibold">İşletmeni bul ve vergi levhanı yükle</h2>
-          <select className="field" aria-label="İl" value={il} onChange={(e) => { setIl(e.target.value); setIlce(""); }}>
-            <option value="">İl</option>{provinces.map((x) => <option key={x}>{x}</option>)}
-          </select>
-          <select className="field" aria-label="İlçe" value={ilce} onChange={(e) => setIlce(e.target.value)}>
-            <option value="">İlçe</option>{districts.map((x) => <option key={x}>{x}</option>)}
-          </select>
-          <input className="field" aria-label="İşletme adı" placeholder="İşletme adı" value={name} onChange={(e) => setName(e.target.value)} />
-          <button type="button" className="btn" disabled={!ilce || name.length < 2} onClick={search}>Ara</button>
-          <p>Levha PDF, JPG veya PNG olmalı (en çok 5 MB). Başvurunuzla birlikte sistemde saklanır.</p>
-          {found.map((b) => (
-            <label key={b.id} className="card block">
-              <b>{b.name}</b> {b.address}
-              <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="mt-2 block" onChange={(e) => void claim(b.id, e.target.files?.[0])} />
-            </label>
-          ))}
+          {claims.length === 0 && <p className="text-ink/70">Henüz bir işletme başvurunuz yok.</p>}
+          {claims.map((c) => {
+            const open = openId === c.id;
+            const status = STATUS[c.status] ?? { label: c.status, tone: "bg-page" };
+            return (
+              <section key={c.id} className="card">
+                <button type="button" aria-expanded={open} className="flex w-full items-center justify-between gap-3 text-left"
+                  onClick={() => { setOpenId(open ? null : c.id); setTab("location"); setMessage(""); }}>
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold">{c.name}</span>
+                    <span className="block truncate text-sm text-ink/70">{c.address}</span>
+                  </span>
+                  <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${status.tone}`}>{status.label}</span>
+                </button>
+
+                {open && (
+                  <div className="mt-3 space-y-3 border-t border-ink/10 pt-3">
+                    {c.status === "approved" && (
+                      <>
+                        <div className="flex gap-2 text-sm">
+                          <button type="button" className={tabClass("location")} onClick={() => setTab("location")}>Adres ve konum</button>
+                          <button type="button" className={tabClass("ad")} onClick={() => setTab("ad")}>Reklam</button>
+                        </div>
+                        {tab === "location" && (
+                          <div className="space-y-2">
+                            <label className="block text-sm">Mahalle
+                              <input className="field mt-1" value={c.mahalle ?? ""} onChange={(e) => edit(c.id, { mahalle: e.target.value })} />
+                            </label>
+                            <label className="block text-sm">Adres
+                              <input className="field mt-1" value={c.address ?? ""} onChange={(e) => edit(c.id, { address: e.target.value })} />
+                            </label>
+                            <LocationPicker lat={c.lat} lng={c.lng} onChange={(lat, lng) => edit(c.id, { lat, lng })} />
+                            <button type="button" className="btn w-full" onClick={() => void save(c)}>Kaydet</button>
+                          </div>
+                        )}
+                        <div hidden={tab !== "ad"}><OwnerAdForm businessId={c.business_id} /></div>
+                      </>
+                    )}
+                    {c.status === "pending" && <p className="text-sm">Başvurunuz inceleniyor.</p>}
+                    {c.status === "rejected" && <p className="text-sm">Başvurunuz onaylanmadı. Silip yeniden başvurabilirsiniz.</p>}
+
+                    <div className="flex flex-wrap justify-end gap-4 pt-1 text-sm">
+                      {c.status === "approved" && <button type="button" className="underline" onClick={() => void reportClosed(c)}>İşletmem kapandı</button>}
+                      <button type="button" disabled={busy} className="font-semibold text-red-500 underline disabled:opacity-50" onClick={() => void remove(c)}>
+                        {c.status === "approved" ? "Sahipliği bırak" : "Başvuruyu sil"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+
+          {!adding ? (
+            <button type="button" className="btn w-full" onClick={() => setAdding(true)}>+ İşletme ekle</button>
+          ) : (
+            <section className="card space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">İşletmeni bul</h2>
+                <button type="button" className="text-sm underline" onClick={() => { setAdding(false); setFound([]); }}>Kapat</button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select className="field" aria-label="İl" value={il} onChange={(e) => { setIl(e.target.value); setIlce(""); }}>
+                  <option value="">İl</option>{provinces.map((x) => <option key={x}>{x}</option>)}
+                </select>
+                <select className="field" aria-label="İlçe" value={ilce} onChange={(e) => setIlce(e.target.value)}>
+                  <option value="">İlçe</option>{districts.map((x) => <option key={x}>{x}</option>)}
+                </select>
+              </div>
+              <input className="field" aria-label="İşletme adı" placeholder="İşletme adı" value={name} onChange={(e) => setName(e.target.value)} />
+              <button type="button" className="btn w-full" disabled={!ilce || name.length < 2} onClick={search}>Ara</button>
+              <p className="text-sm text-ink/70">İşletmenizi bulup vergi levhanızı yükleyin (PDF, JPG veya PNG, en çok 5 MB).</p>
+              {found.map((b) => (
+                <label key={b.id} className="block rounded-xl border border-ink/15 p-3 text-sm">
+                  <b className="block">{b.name}</b>{b.address}
+                  <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="mt-2 block w-full" onChange={(e) => void claim(b.id, e.target.files?.[0])} />
+                </label>
+              ))}
+            </section>
+          )}
         </>
       )}
     </main>
