@@ -1,9 +1,11 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import AuthModal from "@/components/AuthModal";
 import OwnerAdForm from "@/components/OwnerAdForm";
+import ThemeToggle from "@/components/ThemeToggle";
 import { getDistricts, getProvinces } from "@/lib/locations";
 import { createClient } from "@/lib/supabase";
 
@@ -33,11 +35,15 @@ export default function Page() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [login, setLogin] = useState(false);
+  const [released, setReleased] = useState<number[]>([]);
 
   const load = useCallback(async () => {
-    const { data, error } = await createClient().rpc("my_claims");
+    const db = createClient();
+    const [mine, gone] = await Promise.all([db.rpc("my_claims"), db.rpc("my_released_claims")]);
+    const error = mine.error ?? gone.error;
     if (error) return setMessage(error.message);
-    setClaims((data ?? []) as Claim[]);
+    setReleased((gone.data ?? []) as number[]);
+    setClaims((mine.data ?? []) as Claim[]);
   }, []);
 
   useEffect(() => {
@@ -93,9 +99,7 @@ export default function Page() {
   }
 
   async function remove(c: Claim) {
-    const question = c.status === "approved"
-      ? `${c.name} için sahipliği bırakmak istiyor musunuz? İşletme ve yorumları sitede kalır.`
-      : `${c.name} başvurusu ve yüklediğiniz levha silinsin mi?`;
+    const question = `${c.name} kaydı ve yüklediğiniz levha silinsin mi?`;
     if (!window.confirm(question)) return;
     setBusy(true);
     const db = createClient();
@@ -105,9 +109,18 @@ export default function Page() {
       const file = path ? await db.storage.from("levhalar").remove([path as string]) : null;
       setMessage(file && (file.error || !file.data.length)
         ? "Başvuru silindi ancak dosya silinemedi. Lütfen bize bildirin."
-        : c.status === "approved" ? "Sahiplik bırakıldı." : "Başvuru silindi.");
+        : "Kayıt silindi.");
       await load();
     }
+    setBusy(false);
+  }
+
+  async function release(c: Claim) {
+    if (!window.confirm(`${c.name} için sahipliği bırakmak istiyor musunuz? İşletme ve yorumları sitede kalır.`)) return;
+    setBusy(true);
+    const { error } = await createClient().rpc("release_claim", { p_claim: c.id });
+    setMessage(error?.message ?? "Sahiplik bırakıldı. İsterseniz kaydı “Sil” ile kaldırabilirsiniz.");
+    if (!error) await load();
     setBusy(false);
   }
 
@@ -121,11 +134,18 @@ export default function Page() {
   const tabClass = (t: typeof tab) => `flex-1 rounded-lg py-2 font-semibold ${tab === t ? "bg-brand text-navy" : "bg-page"}`;
 
   return (
-    <main className="mx-auto max-w-xl space-y-4 p-4 text-base">
+    <main className="relative isolate mx-auto min-h-dvh max-w-xl space-y-4 p-4 text-base">
+      {/* Arka plan logosu: tıklamaları engellemez */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/isletmem-logo.webp" alt="" aria-hidden="true"
+        className="pointer-events-none fixed left-1/2 top-1/2 -z-10 h-[95dvh] w-auto max-w-none -translate-x-1/2 -translate-y-1/2 opacity-20" />
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-extrabold">İşletmem</h1>
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/" className="text-sm underline">Siteye dön</a>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/" className="text-sm underline">Siteye dön</a>
+        </div>
       </header>
       {message && <p role="status" className="card">{message}</p>}
 
@@ -140,10 +160,12 @@ export default function Page() {
           {claims.length === 0 && <p className="text-ink/70">Henüz bir işletme başvurunuz yok.</p>}
           {claims.map((c) => {
             const open = openId === c.id;
-            const status = STATUS[c.status] ?? { label: c.status, tone: "bg-page" };
+            const isReleased = released.includes(c.id);
+            const status = isReleased ? { label: "Bırakıldı", tone: "bg-ink/10" } : STATUS[c.status] ?? { label: c.status, tone: "bg-page" };
             return (
               <section key={c.id} className="card">
-                <button type="button" aria-expanded={open} className="flex w-full items-center justify-between gap-3 text-left"
+                <div className="flex items-center gap-2">
+                <button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
                   onClick={() => { setOpenId(open ? null : c.id); setTab("location"); setMessage(""); }}>
                   <span className="min-w-0">
                     <span className="block truncate font-semibold">{c.name}</span>
@@ -151,6 +173,13 @@ export default function Page() {
                   </span>
                   <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${status.tone}`}>{status.label}</span>
                 </button>
+                {c.status !== "approved" && (
+                  <button type="button" disabled={busy} onClick={() => void remove(c)} aria-label={`${c.name} kaydını sil`}
+                    className="flex shrink-0 items-center gap-1 rounded-lg border border-red-500/50 px-2 py-1 text-sm font-semibold text-red-500 disabled:opacity-50">
+                    <Trash2 size={16} /> Sil
+                  </button>
+                )}
+                </div>
 
                 {open && (
                   <div className="mt-3 space-y-3 border-t border-ink/10 pt-3">
@@ -176,13 +205,12 @@ export default function Page() {
                       </>
                     )}
                     {c.status === "pending" && <p className="text-sm">Başvurunuz inceleniyor.</p>}
-                    {c.status === "rejected" && <p className="text-sm">Başvurunuz onaylanmadı. Silip yeniden başvurabilirsiniz.</p>}
+                    {c.status === "rejected" && isReleased && <p className="text-sm">Sahipliği bıraktınız. “Sil” ile kaydı kaldırabilirsiniz.</p>}
+                    {c.status === "rejected" && !isReleased && <p className="text-sm">Başvurunuz onaylanmadı. “Sil” ile kaldırıp yeniden başvurabilirsiniz.</p>}
 
                     <div className="flex flex-wrap justify-end gap-4 pt-1 text-sm">
                       {c.status === "approved" && <button type="button" className="underline" onClick={() => void reportClosed(c)}>İşletmem kapandı</button>}
-                      <button type="button" disabled={busy} className="font-semibold text-red-500 underline disabled:opacity-50" onClick={() => void remove(c)}>
-                        {c.status === "approved" ? "Sahipliği bırak" : "Başvuruyu sil"}
-                      </button>
+                      {c.status === "approved" && <button type="button" disabled={busy} className="font-semibold text-red-500 underline disabled:opacity-50" onClick={() => void release(c)}>Sahipliği bırak</button>}
                     </div>
                   </div>
                 )}
