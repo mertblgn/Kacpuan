@@ -1,9 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { SITE_NAME } from "@/lib/site";
 import { Analytics } from "@vercel/analytics/next";
+import WelcomeBubble from "@/components/WelcomeBubble";
 import "./globals.css";
-import WelcomeBubble from "@/components/WelcomeBubble"; // diğer importların yanına
-<WelcomeBubble />                                       // {children} satırının altına
 
 const title = `${SITE_NAME} | Mahallendeki İşletmelerin Güncel Puanları`;
 const description =
@@ -13,14 +12,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://www.kacpuan.com.tr"),
   title,
   description,
-  openGraph: {
-    title,
-    description,
-    url: "/",
-    siteName: SITE_NAME,
-    locale: "tr_TR",
-    type: "website",
-  },
+  openGraph: { title, description, url: "/", siteName: SITE_NAME, locale: "tr_TR", type: "website" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
@@ -37,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         {children}
+        <WelcomeBubble />
         <Analytics />
       </body>
     </html>
