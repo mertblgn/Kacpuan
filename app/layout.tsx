@@ -3,7 +3,24 @@ import { SITE_NAME } from "@/lib/site";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
-export const metadata: Metadata = { title: SITE_NAME, description: "Mahallendeki işletmelerin aylık puanları" };
+const title = `${SITE_NAME} | Mahallendeki İşletmelerin Güncel Puanları`;
+const description =
+  "Berber, restoran, oto servis ve daha fazlası. İlçeni seç, haritada bu ayın puanlarını gör, yorumları oku ve sen de puan ver.";
+
+export const metadata: Metadata = {
+  metadataBase: new URL("https://www.kacpuan.com.tr"),
+  title,
+  description,
+  openGraph: {
+    title,
+    description,
+    url: "/",
+    siteName: SITE_NAME,
+    locale: "tr_TR",
+    type: "website",
+  },
+};
+
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 // Sayfa boyanmadan önce çalışır: kayıtlı tema, yoksa cihaz tercihi
