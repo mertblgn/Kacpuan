@@ -1,8 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import AuthModal from "@/components/AuthModal";
 import OwnerAdForm from "@/components/OwnerAdForm";
 import { getDistricts, getProvinces } from "@/lib/locations";
 import { createClient } from "@/lib/supabase";
@@ -32,6 +32,7 @@ export default function Page() {
   const [found, setFound] = useState<Found[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [login, setLogin] = useState(false);
 
   const load = useCallback(async () => {
     const { data, error } = await createClient().rpc("my_claims");
@@ -48,6 +49,15 @@ export default function Page() {
     getProvinces().then(setProvinces);
   }, [load]);
   useEffect(() => { getDistricts(il).then(setDistricts); }, [il]);
+
+  // Giriş yapılınca sayfa yenilenir ve işletmeler yüklenir
+  useEffect(() => {
+    if (!ready || userId) return;
+    const { data } = createClient().auth.onAuthStateChange((_event, session) => {
+      if (session) window.location.reload();
+    });
+    return () => data.subscription.unsubscribe();
+  }, [ready, userId]);
 
   async function search() {
     const { data, error } = await createClient().from("business_map").select("id,name,address")
@@ -114,11 +124,18 @@ export default function Page() {
     <main className="mx-auto max-w-xl space-y-4 p-4 text-base">
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-extrabold">İşletmem</h1>
-        <Link href="/" className="text-sm underline">Siteye dön</Link>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/" className="text-sm underline">Siteye dön</a>
       </header>
       {message && <p role="status" className="card">{message}</p>}
 
-      {!ready ? <p>Yükleniyor…</p> : !userId ? <p>Devam etmek için ana sayfadan giriş yapın.</p> : (
+      {!ready ? <p>Yükleniyor…</p> : !userId ? (
+        <section className="card space-y-3">
+          <p>İşletmenizi sahiplenmek için e-postanızla giriş yapın.</p>
+          <button type="button" className="btn w-full" onClick={() => setLogin(true)}>Giriş yap</button>
+          {login && <AuthModal mode="login" onClose={() => setLogin(false)} onDone={() => setLogin(false)} />}
+        </section>
+      ) : (
         <>
           {claims.length === 0 && <p className="text-ink/70">Henüz bir işletme başvurunuz yok.</p>}
           {claims.map((c) => {

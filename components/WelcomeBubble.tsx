@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 export type WelcomeBubbleProps = {
@@ -19,7 +19,6 @@ const secondary = "rounded-lg border border-[#ffd43b] px-3 py-2 text-sm font-sem
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffd43b]";
 
 function Bubble({ onExplore, onClaimBusiness }: WelcomeBubbleProps) {
-  const router = useRouter();
   const pathname = usePathname();
   // "waiting": sunucuda ve ilk çizimde hiçbir şey basılmaz (hydration uyumu)
   const [view, setView] = useState<"waiting" | "open" | "badge">("waiting");
@@ -56,13 +55,13 @@ function Bubble({ onExplore, onClaimBusiness }: WelcomeBubbleProps) {
     if (onExplore) return onExplore();
     const map = document.getElementById("harita");
     if (map) map.scrollIntoView({ behavior: "smooth", block: "center" });
-    else router.push("/#harita");
+    else window.location.assign("/#harita");
   }
 
   function claim() {
     close();
     if (onClaimBusiness) return onClaimBusiness();
-    router.push("/isletmem");
+    window.location.assign("/isletmem");
   }
 
   if (view === "waiting" || pathname.startsWith("/admin")) return null;
