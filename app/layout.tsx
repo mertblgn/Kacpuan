@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { SITE_NAME } from "@/lib/site";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import WelcomeBubble from "@/components/WelcomeBubble"; // diğer importların yanına
+<WelcomeBubble />                                       // {children} satırının altına
 
 const title = `${SITE_NAME} | Mahallendeki İşletmelerin Güncel Puanları`;
 const description =
