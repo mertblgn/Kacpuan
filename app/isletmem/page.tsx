@@ -4,6 +4,7 @@ import { Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import AuthModal from "@/components/AuthModal";
+import ClaimForm, { type ExistingBusiness } from "@/components/ClaimForm";
 import OwnerAdForm from "@/components/OwnerAdForm";
 import ThemeToggle from "@/components/ThemeToggle";
 import { getDistricts, getProvinces } from "@/lib/locations";
@@ -11,7 +12,6 @@ import { createClient } from "@/lib/supabase";
 
 const LocationPicker = dynamic(() => import("@/components/admin/LocationPicker"), { ssr: false });
 type Claim = { id: number; status: string; business_id: string; name: string; mahalle: string; address: string; lat: number; lng: number };
-type Found = { id: string; name: string; address: string };
 
 const STATUS: Record<string, { label: string; tone: string }> = {
   pending: { label: "Onay bekliyor", tone: "bg-sun/30" },
@@ -31,10 +31,12 @@ export default function Page() {
   const [name, setName] = useState("");
   const [provinces, setProvinces] = useState<string[]>([]);
   const [districts, setDistricts] = useState<string[]>([]);
-  const [found, setFound] = useState<Found[]>([]);
+  const [found, setFound] = useState<ExistingBusiness[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [login, setLogin] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [form, setForm] = useState<{ business: ExistingBusiness | null } | null>(null);
   const [released, setReleased] = useState<number[]>([]);
 
   const load = useCallback(async () => {
@@ -66,29 +68,21 @@ export default function Page() {
   }, [ready, userId]);
 
   async function search() {
-    const { data, error } = await createClient().from("business_map").select("id,name,address")
+    const { data, error } = await createClient().from("business_map").select("id,name,address,mahalle,lat,lng")
       .eq("il", il).eq("ilce", ilce).ilike("name", `%${name.replace(/[\\%_]/g, "")}%`).limit(10);
-    setFound((data ?? []) as Found[]);
-    setMessage(error?.message ?? (data?.length ? "" : "İşletme bulunamadı."));
+    setFound((data ?? []) as ExistingBusiness[]);
+    setSearched(!error);
+    setMessage(error?.message ?? "");
   }
 
-  async function claim(businessId: string, file?: File) {
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) return setMessage("Dosya 5 MB’den büyük olamaz.");
-    setMessage("Gönderiliyor…");
-    const db = createClient();
-    const path = `${userId}/${crypto.randomUUID()}.${file.name.split(".").pop()?.toLowerCase()}`;
-    const upload = await db.storage.from("levhalar").upload(path, file);
-    if (upload.error) return setMessage(`Dosya yüklenemedi: ${upload.error.message}`);
-    const { error } = await db.from("claims").insert({ business_id: businessId, file_path: path });
-    if (error) {
-      await db.storage.from("levhalar").remove([path]);
-      return setMessage(error.code === "23505" ? "Bu işletme için başvurunuz zaten var." : error.message);
-    }
-    setFound([]);
+  async function applied() {
+    setForm(null);
     setAdding(false);
-    setMessage("Başvurunuz alındı.");
+    setSearched(false);
+    setFound([]);
+    setMessage("Başvurunuz alındı. İncelendikten sonra sonucu burada göreceksiniz.");
     await load();
+    window.scrollTo({ top: 0 });
   }
 
   async function save(c: Claim) {
@@ -103,10 +97,12 @@ export default function Page() {
     if (!window.confirm(question)) return;
     setBusy(true);
     const db = createClient();
+    const { data: app } = await db.from("claim_applications").select("photo_path").eq("claim_id", c.id).maybeSingle();
     const { data: path, error } = await db.rpc("delete_my_claim", { p_claim: c.id });
     if (error) setMessage(error.message);
     else {
-      const file = path ? await db.storage.from("levhalar").remove([path as string]) : null;
+      const paths = [path as string | null, app?.photo_path].filter(Boolean) as string[];
+      const file = paths.length ? await db.storage.from("levhalar").remove(paths) : null;
       setMessage(file && (file.error || !file.data.length)
         ? "Başvuru silindi ancak dosya silinemedi. Lütfen bize bildirin."
         : "Kayıt silindi.");
@@ -218,31 +214,40 @@ export default function Page() {
             );
           })}
 
-          {!adding ? (
+          {form ? (
+            <ClaimForm userId={userId} il={il} ilce={ilce} business={form.business} initialName={name}
+              onDone={() => void applied()} onCancel={() => setForm(null)} />
+          ) : !adding ? (
             <button type="button" className="btn w-full" onClick={() => setAdding(true)}>+ İşletme ekle</button>
           ) : (
             <section className="card space-y-2">
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold">İşletmeni bul</h2>
-                <button type="button" className="text-sm underline" onClick={() => { setAdding(false); setFound([]); }}>Kapat</button>
+                <button type="button" className="text-sm underline" onClick={() => { setAdding(false); setFound([]); setSearched(false); }}>Kapat</button>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <select className="field" aria-label="İl" value={il} onChange={(e) => { setIl(e.target.value); setIlce(""); }}>
+                <select className="field" aria-label="İl" value={il} onChange={(e) => { setIl(e.target.value); setIlce(""); setFound([]); setSearched(false); }}>
                   <option value="">İl</option>{provinces.map((x) => <option key={x}>{x}</option>)}
                 </select>
-                <select className="field" aria-label="İlçe" value={ilce} onChange={(e) => setIlce(e.target.value)}>
+                <select className="field" aria-label="İlçe" value={ilce} onChange={(e) => { setIlce(e.target.value); setFound([]); setSearched(false); }}>
                   <option value="">İlçe</option>{districts.map((x) => <option key={x}>{x}</option>)}
                 </select>
               </div>
               <input className="field" aria-label="İşletme adı" placeholder="İşletme adı" value={name} onChange={(e) => setName(e.target.value)} />
               <button type="button" className="btn w-full" disabled={!ilce || name.length < 2} onClick={search}>Ara</button>
-              <p className="text-sm text-ink/70">İşletmenizi bulup vergi levhanızı yükleyin (PDF, JPG veya PNG, en çok 5 MB).</p>
+              <p className="text-sm text-ink/70">İşletmenizi arayın; listede yoksa kendiniz ekleyin.</p>
               {found.map((b) => (
-                <label key={b.id} className="block rounded-xl border border-ink/15 p-3 text-sm">
-                  <b className="block">{b.name}</b>{b.address}
-                  <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="mt-2 block w-full" onChange={(e) => void claim(b.id, e.target.files?.[0])} />
-                </label>
+                <div key={b.id} className="flex items-center justify-between gap-3 rounded-xl border border-ink/15 p-3 text-sm">
+                  <span className="min-w-0"><b className="block">{b.name}</b>{b.address}</span>
+                  <button type="button" className="btn shrink-0" onClick={() => setForm({ business: b })}>Sahiplen</button>
+                </div>
               ))}
+              {searched && (
+                <div className="space-y-2 pt-1 text-center">
+                  <p className="text-sm">{found.length ? "Aradığınız işletme listede yok mu?" : "İşletme bulunamadı."}</p>
+                  <button type="button" className="btn w-full" onClick={() => setForm({ business: null })}>İşletmemi ekle</button>
+                </div>
+              )}
             </section>
           )}
         </>
