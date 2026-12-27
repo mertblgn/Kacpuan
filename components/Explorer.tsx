@@ -1,11 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { LogIn, LogOut } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { distanceKm, geocode, reverse, type Bounds, type LatLng } from "@/lib/geo";
 import { getDistricts, getNeighbourhoods, getProvinces, match } from "@/lib/locations";
+import { setLang, useLang } from "@/lib/lang";
 import { SECTORS } from "@/lib/sectors";
 import { sectorStyle } from "@/lib/sectorStyle";
 import { SITE_NAME } from "@/lib/site";
@@ -22,7 +23,14 @@ import InstallButton from "./InstallButton";
 
 const Map = dynamic(() => import("./Map"), { ssr: false, loading: () => <p className="p-4">Harita yükleniyor…</p> });
 
-const FIELDS = [["sector", "Sektör"], ["il", "İl"], ["ilce", "İlçe"], ["mahalle", "Mahalle"]] as const;
+const FIELDS = [["sector", "Sektör", "Category"], ["il", "İl", "Province"], ["ilce", "İlçe", "District"], ["mahalle", "Mahalle", "Neighbourhood"]] as const;
+// Yalnızca görünen ad çevrilir; filtre değeri Türkçe kalır
+const SECTOR_EN: Record<string, string> = {
+  "Kafe": "Café", "Restoran": "Restaurant", "Berber / Kuaför": "Barber / Hairdresser", "Güzellik Salonu": "Beauty Salon",
+  "Market": "Grocery", "Fırın / Pastane": "Bakery", "Eczane": "Pharmacy", "Sağlık / Klinik": "Health / Clinic",
+  "Oto Servis": "Car Service", "Otel / Pansiyon": "Hotel / Guesthouse", "Spor Salonu": "Gym", "Giyim": "Clothing",
+  "Veteriner": "Vet", "Kırtasiye": "Stationery", "Kuru Temizleme": "Dry Cleaning",
+};
 type Key = (typeof FIELDS)[number][0];
 type Filter = Record<Key, string>;
 const EMPTY: Filter = { sector: "", il: "", ilce: "", mahalle: "" };
@@ -31,6 +39,7 @@ const RADIUS_KM = 2;
 const LIST_ZOOM = 13; // bu yakınlıktan sonra tek tek işletmeler gelir
 
 export default function Explorer() {
+  const { lang, t } = useLang();
   const [items, setItems] = useState<Business[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [view, setView] = useState<MapView | null>(null);
@@ -149,7 +158,7 @@ export default function Explorer() {
       .order("review_count", { ascending: false }).order("name").limit(1000)
       .then(({ data, error }) => {
         if (!live) return;
-        if (error) setStatus(`Liste alınamadı: ${error.message}`);
+        if (error) setStatus(t("Liste alınamadı. Tekrar deneyin.", "Could not load the list. Please try again."));
         setArea((data ?? []) as Business[]);
       });
     return () => { live = false; };
@@ -171,7 +180,7 @@ export default function Explorer() {
     q.order("avg_rating", { ascending: false, nullsFirst: false }).order("name").limit(500)
       .then(({ data, error }) => {
         if (!live) return;
-        if (error) setStatus(`Arama yapılamadı: ${error.message}`);
+        if (error) setStatus(t("Arama yapılamadı. Tekrar deneyin.", "Search failed. Please try again."));
         const found = (data ?? []) as Business[];
         setHits(found);
         if (found.length) {
@@ -196,7 +205,7 @@ export default function Explorer() {
 
   async function refreshBusiness(id: string) {
     const { data, error } = await createClient().from("business_map").select("*").eq("id", id).maybeSingle();
-    if (error || !data) return setStatus("Harita puanı yenilenemedi. Sayfayı yenileyin.");
+    if (error || !data) return setStatus(t("Harita puanı yenilenemedi. Sayfayı yenileyin.", "Could not refresh the rating. Reload the page."));
     const fresh = data as Business;
     setItems((list) => list.map((b) => (b.id === id ? fresh : b)));
     setHits((a) => a && a.map((b) => (b.id === id ? fresh : b)));
@@ -210,13 +219,13 @@ export default function Explorer() {
       setStatus("");
       return setCamera([...TURKEY]);
     }
-    setStatus("Konuma gidiliyor…");
+    setStatus(t("Konuma gidiliyor…", "Moving to location…"));
     const query = [f.mahalle && `${f.mahalle} Mahallesi`, f.ilce, f.il].filter(Boolean).join(", ");
     let bounds: Bounds | null = await geocode(query).catch(() => null);
     if (!bounds && f.ilce) bounds = await geocode([f.ilce, f.il].join(", ")).catch(() => null);
     if (id !== request.current) return;
     if (bounds) setCamera(bounds);
-    setStatus(bounds ? "" : "Konum bulunamadı.");
+    setStatus(bounds ? "" : t("Konum bulunamadı.", "Location not found."));
   }
 
   function choose(key: Key, value: string) {
@@ -239,7 +248,7 @@ export default function Explorer() {
     setTerm("");
     setSelected(null);
     setFilter((f) => ({ ...EMPTY, sector: f.sector }));
-    setStatus("Adres bulunuyor…");
+    setStatus(t("Adres bulunuyor…", "Finding the address…"));
     try {
       const values = Object.values((await reverse(p)).address ?? {});
       const il = match(await getProvinces(), values);
@@ -247,9 +256,9 @@ export default function Explorer() {
       const mahalle = ilce ? match(await getNeighbourhoods(il, ilce), values) : "";
       if (id !== request.current) return;
       setFilter((f) => ({ sector: f.sector, il, ilce, mahalle }));
-      setStatus(il ? "" : "Bu nokta için Türkiye adresi bulunamadı.");
+      setStatus(il ? "" : t("Bu nokta için Türkiye adresi bulunamadı.", "No address in Turkey found for this point."));
     } catch {
-      if (id === request.current) setStatus("Adres alınamadı. Yakındaki işletmeler yine listeleniyor.");
+      if (id === request.current) setStatus(t("Adres alınamadı. Yakındaki işletmeler yine listeleniyor.", "Address unavailable. Nearby businesses are still listed."));
     }
   }
 
@@ -261,35 +270,40 @@ export default function Explorer() {
             <Image src="/logo.png" alt="" width={64} height={64} sizes="64px" priority className="h-12 w-12 rounded-lg object-contain sm:h-16 sm:w-16" />
             <span className="font-serif text-xl italic text-[#d4a017] sm:text-3xl">{SITE_NAME}</span>
           </h1>
-          <div className="flex items-center gap-2">
-            {userId && isAdmin && <Link href="/admin" className="whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold transition border-ink/15 bg-page hover:border-brand">Panel</Link>}
-<InstallButton />            
-<ThemeToggle />
-            <button className="whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-semibold transition border-ink/15 bg-page hover:border-brand" onClick={() => (userId ? createClient().auth.signOut() : setLogin(true))}>
-              {userId ? "Çıkış" : "Giriş"}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <InstallButton />
+            <button type="button" onClick={() => setLang(lang === "tr" ? "en" : "tr")} aria-label={t("Switch to English", "Türkçeye geç")}
+              className="size-9 shrink-0 rounded-full border border-ink/15 bg-page text-xs font-bold hover:border-brand">
+              {lang === "tr" ? "EN" : "TR"}
+            </button>
+            <ThemeToggle />
+            <button type="button" aria-label={userId ? t("Çıkış", "Sign out") : t("Giriş", "Sign in")} title={userId ? t("Çıkış", "Sign out") : t("Giriş", "Sign in")}
+              className="flex size-9 shrink-0 items-center justify-center rounded-full border border-ink/15 bg-page hover:border-brand"
+              onClick={() => (userId ? createClient().auth.signOut() : setLogin(true))}>
+              {userId ? <LogOut size={17} /> : <LogIn size={17} />}
             </button>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          {FIELDS.map(([key, label]) => (
+          {FIELDS.map(([key, tr, en]) => (
             <select
               key={key}
-              aria-label={label}
+              aria-label={t(tr, en)}
               className="field renk-filtre"
               value={filter[key]}
               disabled={(key === "ilce" && !filter.il) || (key === "mahalle" && !filter.ilce)}
               onChange={(e) => choose(key, e.target.value)}
             >
-              <option value="">{key === "sector" ? "Tüm sektörler" : label}</option>
-              {options[key].map((o) => <option key={o}>{o}</option>)}
+              <option value="">{key === "sector" ? t("Tüm sektörler", "All categories") : t(tr, en)}</option>
+              {options[key].map((o) => <option key={o} value={o}>{key === "sector" && lang === "en" ? SECTOR_EN[o] ?? o : o}</option>)}
             </select>
           ))}
         </div>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setStatus(""); setPoint(null); setTerm(query.trim()); }}>
-          <input className="field renk-filtre" aria-label="İşletme adı" placeholder="İşletme adı ara (en az 3 harf)" minLength={3} required
+          <input className="field renk-filtre" aria-label={t("İşletme adı", "Business name")} placeholder={t("İşletme adı ara (en az 3 harf)", "Search by name (min. 3 letters)")} minLength={3} required
             value={query} onChange={(e) => setQuery(e.target.value)} />
-          <button className="btn">Ara</button>
-          {term && <button type="button" className="btn-alt" onClick={() => { setTerm(""); setQuery(""); }}>Temizle</button>}
+          <button className="btn">{t("Ara", "Search")}</button>
+          {term && <button type="button" className="btn-alt" onClick={() => { setTerm(""); setQuery(""); }}>{t("Temizle", "Clear")}</button>}
         </form>
       </header>
 
@@ -309,11 +323,12 @@ export default function Explorer() {
       <section aria-live="polite" className="mx-auto w-full max-w-5xl space-y-2 p-4 pb-0 text-sm">
         {status && <p>{status}</p>}
         <p>
-          {hits ? `“${term}” için ${hits.length} sonuç${hits.length === 500 ? " (ilk 500, il seçerek daraltın)" : ""}.` : byArea ? (area === null ? "Yükleniyor…" : `${filter.ilce}: ${area.length} işletme${area.length === 1000 ? " (ilk 1000)" : ""}, yüksek puanlılar önce.`)
-            : loadError ? `İşletmeler alınamadı: ${loadError}`
-            : loading ? "Yükleniyor…"
-            : zoomedOut ? `Bu görünümde ${total} işletme. Listeyi görmek için yaklaşın.`
-            : `${visible.length} işletme${items.length === 500 ? " (ilk 500, daha fazlası için yaklaşın)" : ""}.`}
+          {hits ? t(`“${term}” için ${hits.length} sonuç${hits.length === 500 ? " (ilk 500, il seçerek daraltın)" : ""}.`, `${hits.length} results for “${term}”${hits.length === 500 ? " (first 500, pick a province to narrow down)" : ""}.`)
+            : byArea ? (area === null ? t("Yükleniyor…", "Loading…") : t(`${filter.ilce}: ${area.length} işletme${area.length === 1000 ? " (ilk 1000)" : ""}, yüksek puanlılar önce.`, `${filter.ilce}: ${area.length} businesses${area.length === 1000 ? " (first 1000)" : ""}, top rated first.`))
+            : loadError ? t("İşletmeler şu an alınamadı. Sayfayı yenileyin.", "Could not load businesses. Reload the page.")
+            : loading ? t("Yükleniyor…", "Loading…")
+            : zoomedOut ? t(`Bu görünümde ${total} işletme. Listeyi görmek için yaklaşın.`, `${total} businesses in this view. Zoom in to see the list.`)
+            : t(`${visible.length} işletme${items.length === 500 ? " (ilk 500, daha fazlası için yaklaşın)" : ""}.`, `${visible.length} businesses${items.length === 500 ? " (first 500, zoom in for more)" : ""}.`)}
         </p>
         <ul className="flex gap-2 overflow-x-auto pb-1">
           {list.slice(0, shown).map((b) => (
@@ -331,9 +346,9 @@ export default function Explorer() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{b.name}</span>
-                  <span className="block truncate text-xs text-ink/70">{[b.sector, b.mahalle].filter(Boolean).join(", ")}</span>
+                  <span className="block truncate text-xs text-ink/70">{[lang === "en" ? SECTOR_EN[b.sector] ?? b.sector : b.sector, b.mahalle].filter(Boolean).join(", ")}</span>
                   <span className="mt-1 block text-xs font-medium">
-                    {b.avg_rating === null ? "Yeni" : `★ ${Number(b.avg_rating).toFixed(1)}/5`}
+                    {b.avg_rating === null ? t("Yeni", "New") : `★ ${Number(b.avg_rating).toFixed(1)}/5`}
                     {point && ` · ${distanceKm(point, b).toFixed(1)} km`}
                   </span>
                 </span>
@@ -342,7 +357,7 @@ export default function Explorer() {
           ))}
         </ul>
         {list.length > shown && (
-          <button type="button" className="btn-alt" onClick={() => setShown(shown + 30)}>Daha fazla göster</button>
+          <button type="button" className="btn-alt" onClick={() => setShown(shown + 30)}>{t("Daha fazla göster", "Show more")}</button>
         )}
       </section>
 
@@ -356,7 +371,7 @@ export default function Explorer() {
         />
         <Announcements sector={filter.sector} userId={userId} />
       </div>
-      <Footer />
+      <Footer isAdmin={!!userId && isAdmin} />
 
       {selected && (
         <BusinessDrawer

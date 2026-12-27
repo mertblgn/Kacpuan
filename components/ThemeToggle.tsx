@@ -11,11 +11,14 @@ export default function ThemeToggle() {
       // Depolama kapalıysa tema yalnızca bu ziyarette geçerli olur
     }
   }
-  // İkon CSS ile seçilir; böylece hydration uyuşmazlığı olmaz
+  // Görünüm CSS ile belirlenir; böylece hydration uyuşmazlığı olmaz
   return (
-    <button type="button" onClick={toggle} aria-label="Açık / koyu temayı değiştir" className="rounded-lg p-2">
-      <Moon size={20} className="dark:hidden" />
-      <Sun size={20} className="hidden dark:block" />
+    <button type="button" onClick={toggle} aria-label="Açık / koyu temayı değiştir"
+      className="relative h-8 w-14 shrink-0 rounded-full border border-ink/20 bg-page dark:bg-brand/30">
+      <span className="absolute left-0.5 top-0.5 flex size-6.5 items-center justify-center rounded-full bg-sun text-navy transition-transform duration-200 dark:translate-x-6 dark:bg-surface dark:text-ink">
+        <Sun size={15} className="dark:hidden" />
+        <Moon size={15} className="hidden dark:block" />
+      </span>
     </button>
   );
 }
