@@ -1,5 +1,6 @@
 "use client";
 
+import { Camera, CheckCircle2, FileText } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState, type FormEvent } from "react";
 import { geocode } from "@/lib/geo";
@@ -10,6 +11,28 @@ import { createClient } from "@/lib/supabase";
 const LocationPicker = dynamic(() => import("@/components/admin/LocationPicker"), { ssr: false });
 
 export type ExistingBusiness = { id: string; name: string; address: string; mahalle: string; lat: number; lng: number };
+// Gerçek dosya alanı gizli; görünen kısım buton gibi davranır (klavyeyle de seçilebilir)
+function FileButton({ label, hint, accept, file, icon, onPick }: {
+  label: string; hint: string; accept: string; file: File | null; icon: React.ReactNode; onPick: (f: File | null) => void;
+}) {
+  return (
+    <div>
+      <p className="mb-1 text-sm">{label}</p>
+      <label className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 p-3 transition focus-within:ring-2 focus-within:ring-brand ${
+        file ? "border-mint bg-mint/15" : "border-dashed border-brand/60 bg-brand/10 hover:bg-brand/20"}`}>
+        <span className={`flex size-10 shrink-0 items-center justify-center rounded-full text-navy ${file ? "bg-mint" : "bg-brand"}`}>
+          {file ? <CheckCircle2 size={20} /> : icon}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold">{file ? file.name : "Dosya seç"}</span>
+          <span className="block text-xs text-ink/60">{file ? "Değiştirmek için dokunun" : hint}</span>
+        </span>
+        <input type="file" required accept={accept} className="sr-only" aria-label={label} onChange={(e) => onPick(e.target.files?.[0] ?? null)} />
+      </label>
+    </div>
+  );
+}
+
 type Props = {
   userId: string; il: string; ilce: string; business: ExistingBusiness | null; initialName: string;
   onDone: () => void; onCancel: () => void;
@@ -108,18 +131,14 @@ export default function ClaimForm({ userId, il, ilce, business, initialName, onD
         <LocationPicker key={mapKey} lat={point.lat} lng={point.lng} onChange={(lat, lng) => { setPoint({ lat, lng }); setPlaced(true); }} />
       </div>
 
-      <label className="block text-sm">Tanıtım fotoğrafı (JPG veya PNG)
-        <input type="file" required accept=".jpg,.jpeg,.png" className="mt-1 block w-full" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
-      </label>
+      <FileButton label="Tanıtım fotoğrafı" hint="JPG veya PNG, en çok 5 MB" accept=".jpg,.jpeg,.png" file={photo} icon={<Camera size={20} />} onPick={setPhoto} />
 
       {input("full_name", "Adınız soyadınız", { autoComplete: "name", minLength: 5, maxLength: 80 })}
       {input("email", "E-posta", { type: "email", autoComplete: "email" })}
       {input("phone", "Telefon", { type: "tel", autoComplete: "tel", pattern: "[0-9 +()]{10,20}", placeholder: "05xx xxx xx xx" })}
       {input("tax_no", "Vergi numarası (şahıs şirketinde T.C. kimlik no)", { inputMode: "numeric", pattern: "[0-9]{10,11}", maxLength: 11 })}
 
-      <label className="block text-sm">Vergi levhası (PDF, JPG veya PNG)
-        <input type="file" required accept=".pdf,.jpg,.jpeg,.png" className="mt-1 block w-full" onChange={(e) => setLevha(e.target.files?.[0] ?? null)} />
-      </label>
+      <FileButton label="Vergi levhası" hint="PDF, JPG veya PNG, en çok 5 MB" accept=".pdf,.jpg,.jpeg,.png" file={levha} icon={<FileText size={20} />} onPick={setLevha} />
 
       <label className="flex gap-2 text-sm">
         <input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />
