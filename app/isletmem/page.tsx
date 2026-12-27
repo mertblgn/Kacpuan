@@ -19,6 +19,13 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   rejected: { label: "Reddedildi", tone: "bg-red-500/20" },
 };
 
+// Kendi veritabanı mesajlarımız (P0001) Türkçe; diğer teknik hatalar kullanıcıya gösterilmez
+function turkish(error: { code?: string; message: string }) {
+  if (error.code === "P0001") return error.message;
+  console.error(error);
+  return "İşlem şu an tamamlanamadı. Lütfen biraz sonra tekrar deneyin.";
+}
+
 export default function Page() {
   const [userId, setUserId] = useState("");
   const [ready, setReady] = useState(false);
@@ -42,8 +49,8 @@ export default function Page() {
   const load = useCallback(async () => {
     const db = createClient();
     const [mine, gone] = await Promise.all([db.rpc("my_claims"), db.rpc("my_released_claims")]);
-    const error = mine.error ?? gone.error;
-    if (error) return setMessage(error.message);
+    if (mine.error) return setMessage(turkish(mine.error));
+    if (gone.error) console.error(gone.error);
     setReleased((gone.data ?? []) as number[]);
     setClaims((mine.data ?? []) as Claim[]);
   }, []);
@@ -72,7 +79,7 @@ export default function Page() {
       .eq("il", il).eq("ilce", ilce).ilike("name", `%${name.replace(/[\\%_]/g, "")}%`).limit(10);
     setFound((data ?? []) as ExistingBusiness[]);
     setSearched(!error);
-    setMessage(error?.message ?? "");
+    setMessage(error ? turkish(error) : "");
   }
 
   async function applied() {
@@ -89,7 +96,7 @@ export default function Page() {
     const { error } = await createClient().rpc("owner_update", {
       p_business: c.business_id, p_mahalle: c.mahalle ?? "", p_address: c.address ?? "", p_lat: c.lat, p_lng: c.lng,
     });
-    setMessage(error?.message ?? "Kaydedildi.");
+    setMessage(error ? turkish(error) : "Kaydedildi.");
   }
 
   async function remove(c: Claim) {
@@ -99,7 +106,7 @@ export default function Page() {
     const db = createClient();
     const { data: app } = await db.from("claim_applications").select("photo_path").eq("claim_id", c.id).maybeSingle();
     const { data: path, error } = await db.rpc("delete_my_claim", { p_claim: c.id });
-    if (error) setMessage(error.message);
+    if (error) setMessage(turkish(error));
     else {
       const paths = [path as string | null, app?.photo_path].filter(Boolean) as string[];
       const file = paths.length ? await db.storage.from("levhalar").remove(paths) : null;
@@ -115,7 +122,7 @@ export default function Page() {
     if (!window.confirm(`${c.name} için sahipliği bırakmak istiyor musunuz? İşletme ve yorumları sitede kalır.`)) return;
     setBusy(true);
     const { error } = await createClient().rpc("release_claim", { p_claim: c.id });
-    setMessage(error?.message ?? "Sahiplik bırakıldı. İsterseniz kaydı “Sil” ile kaldırabilirsiniz.");
+    setMessage(error ? turkish(error) : "Sahiplik bırakıldı. İsterseniz kaydı “Sil” ile kaldırabilirsiniz.");
     if (!error) await load();
     setBusy(false);
   }
@@ -123,7 +130,7 @@ export default function Page() {
   async function reportClosed(c: Claim) {
     if (!window.confirm(`${c.name} kapandı olarak bildirilsin mi? Onaydan sonra haritadan kaldırılır.`)) return;
     const { error } = await createClient().rpc("report_closed", { p_business: c.business_id });
-    setMessage(error?.message ?? "Kapanış bildiriminiz alındı. İncelendikten sonra işletme kaldırılacak.");
+    setMessage(error ? turkish(error) : "Kapanış bildiriminiz alındı. İncelendikten sonra işletme kaldırılacak.");
   }
 
   const edit = (id: number, patch: Partial<Claim>) => setClaims((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)));
@@ -176,6 +183,21 @@ export default function Page() {
                   </button>
                 )}
                 </div>
+
+                {!isReleased && (
+                  <div className="mt-2">
+                    <div aria-hidden="true" className="flex gap-1">
+                      <span className="h-1.5 flex-1 rounded-full bg-mint" />
+                      <span className={`h-1.5 flex-1 rounded-full ${c.status === "pending" ? "bg-sun" : "bg-mint"}`} />
+                      <span className={`h-1.5 flex-1 rounded-full ${c.status === "approved" ? "bg-mint" : c.status === "rejected" ? "bg-red-500" : "bg-ink/15"}`} />
+                    </div>
+                    <p className="mt-1 text-xs text-ink/70">
+                      {c.status === "pending" ? "1. Alındı ✓  2. İnceleniyor  3. Sonuç bekleniyor"
+                        : c.status === "approved" ? "Başvurunuz onaylandı. İşletmenizi yönetebilirsiniz."
+                        : "Başvurunuz reddedildi. Silip yeniden başvurabilirsiniz."}
+                    </p>
+                  </div>
+                )}
 
                 {open && (
                   <div className="mt-3 space-y-3 border-t border-ink/10 pt-3">
